@@ -49,7 +49,7 @@ A pnpm workspace, with [Turborepo](https://turborepo.dev) running each package's
 order and remembering what has not changed.
 
 ```sh
-pnpm check        # the full gate: format, lint, knip, then typecheck, test and build everywhere
+pnpm check        # the full gate: format, then build, typecheck and test everywhere, then lint and knip
 pnpm test         # every package's tests, the snapshots of sounds/ among them
 pnpm test:e2e     # the playground in a real browser (once: pnpm --filter @sound-npm-library/playground exec playwright install chromium)
 pnpm build        # the library, the playground, and the playground of sounds/ as a site
