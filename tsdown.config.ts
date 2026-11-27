@@ -1,9 +1,15 @@
 import { defineConfig, type UserConfig } from "tsdown";
 
 const config: UserConfig = defineConfig({
-  entry: ["src/index.ts"],
+  entry: {
+    index: "src/index.ts",
+    web: "src/web/index.ts",
+    node: "src/node/index.ts",
+    cli: "src/node/bin.ts",
+  },
   format: "esm",
   platform: "neutral",
+  deps: { neverBundle: [/^node:/] },
   dts: true,
   sourcemap: true,
   clean: true,

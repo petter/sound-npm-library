@@ -1,4 +1,5 @@
 {
   "$schema": "./node_modules/knip/schema.json",
-  "ignoreDependencies": ["@arethetypeswrong/cli"]
+  "ignoreDependencies": ["@arethetypeswrong/cli"],
+  "ignore": ["test/fixtures/sounds.ts"]
 }

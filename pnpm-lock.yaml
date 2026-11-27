@@ -11,6 +11,9 @@ importers:
       '@arethetypeswrong/cli':
         specifier: ^0.18.5
         version: 0.18.5
+      '@types/node':
+        specifier: ^26.6.10
+        version: 26.6.10
       knip:
         specifier: ^6.48.0
         version: 6.48.0
@@ -2204,7 +2207,6 @@ snapshots:
   '@types/node@26.6.10':
     dependencies:
       undici-types: 8.9.0
-    optional: true
 
   '@typescript/typescript-aix-ppc64@7.0.2':
     optional: true
@@ -2884,8 +2886,7 @@ snapshots:
       '@quansync/fs': 1.1.0
       quansync: 1.0.0
 
-  undici-types@8.9.0:
-    optional: true
+  undici-types@8.9.0: {}
 
   unicode-emoji-modifier-base@1.0.0: {}
 

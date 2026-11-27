@@ -1,11 +1,26 @@
 {
   "name": "sound-npm-library",
   "version": "0.0.0",
-  "description": "",
+  "description": "Describe sounds in code: a small language for sound effects that renders to WAV files or plays through Web Audio. No audio files, no dependencies.",
+  "keywords": [
+    "audio",
+    "dsl",
+    "procedural",
+    "sfx",
+    "sound",
+    "synth",
+    "wav",
+    "web-audio"
+  ],
   "license": "ISC",
   "author": "",
+  "bin": {
+    "sound-npm-library": "./dist/cli.js"
+  },
   "files": [
-    "dist"
+    "dist",
+    "llms.txt",
+    "docs/cookbook.md"
   ],
   "type": "module",
   "sideEffects": false,
@@ -14,12 +29,20 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./web": {
+      "types": "./dist/web.d.ts",
+      "default": "./dist/web.js"
+    },
+    "./node": {
+      "types": "./dist/node.d.ts",
+      "default": "./dist/node.js"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
     "build": "tsdown",
     "dev": "tsdown --watch",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p src/web && tsc --noEmit -p src/node && tsc --noEmit -p test && tsc --noEmit -p tsconfig.tools.json",
     "lint": "oxlint --deny-warnings",
     "lint:fix": "oxlint --fix",
     "format": "oxfmt",
@@ -32,6 +55,7 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
+    "@types/node": "^26.6.10",
     "knip": "^6.48.0",
     "lefthook": "^2.2.3",
     "oxfmt": "^0.80.0",
@@ -43,7 +67,7 @@
     "vitest": "^5.1.2"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
   "packageManager": "pnpm@11.15.1"
 }

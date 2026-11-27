@@ -27,5 +27,6 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["src", "test", "*.config.ts"]
+  "include": ["src"],
+  "exclude": ["src/web", "src/node"]
 }

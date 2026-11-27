@@ -1,4 +1,78 @@
-/** Placeholder export so the toolchain has something to check. Replace with the real API. */
-export function clamp(value: number, min: number, max: number): number {
-  return Math.min(Math.max(value, min), max);
-}
+export { analyze, type Analysis, type Bands, type Slice } from "./analyze/analyze.ts";
+export { describe, type DescribeOptions } from "./analyze/describe.ts";
+export type {
+  ChoiceIR,
+  Curve,
+  FilterType,
+  Freq,
+  FreqValue,
+  Level,
+  LevelValue,
+  Lfo,
+  LfoWave,
+  Moving,
+  NoiseColor,
+  RandIR,
+  Random,
+  Scalar,
+  Shape,
+  Slide,
+  SoundIR,
+  Time,
+  VaryIR,
+  Wave,
+} from "./ir.ts";
+export { fromJSON } from "./json.ts";
+export {
+  bell,
+  brass,
+  chime,
+  click,
+  coin,
+  denied,
+  explosion,
+  success,
+  thud,
+  whoosh,
+  type BellOptions,
+  type BrassOptions,
+  type ChimeOptions,
+  type ExplosionOptions,
+  type WhooshOptions,
+} from "./kit.ts";
+export { hz, type NoteName } from "./notes.ts";
+export { render, type AudioData, type RenderOptions } from "./render/render.ts";
+export {
+  isSignal,
+  isSound,
+  mix,
+  noise,
+  pick,
+  saw,
+  seq,
+  Signal,
+  silence,
+  sine,
+  Sound,
+  square,
+  triangle,
+  type DelayOptions,
+  type EnvOptions,
+  type PickOptions,
+  type ReverbOptions,
+  type SeqOptions,
+} from "./sound.ts";
+export {
+  cents,
+  curve,
+  db,
+  lfo,
+  rand,
+  semitones,
+  slide,
+  vary,
+  type CurveOptions,
+  type LfoOptions,
+  type SlideOptions,
+} from "./values.ts";
+export { toDataUri, toWav, type WavOptions } from "./wav.ts";
