@@ -4,3 +4,7 @@ coverage
 *.tgz
 *.tsbuildinfo
 .DS_Store
+.turbo
+.tmp
+test-results
+playwright-report

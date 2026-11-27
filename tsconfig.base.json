@@ -26,7 +26,5 @@
 
     "noEmit": true,
     "skipLibCheck": true
-  },
-  "include": ["src"],
-  "exclude": ["src/web", "src/node"]
+  }
 }
