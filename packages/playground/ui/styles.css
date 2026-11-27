@@ -1,0 +1,1806 @@
+/*
+ * A bench instrument: a quiet, matte panel, and one dark screen where the sound is drawn.
+ * Colour belongs to the screen and to the lamps; everything else is ink on the panel.
+ */
+
+:root {
+  --font: "Archivo Variable", "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* The panel. */
+  --panel: #e9ecef;
+  --raised: #f6f7f8;
+  --sunk: #dde1e6;
+  --line: #c8ced6;
+  --ink: #16202a;
+  --ink-2: #47535f;
+  --ink-3: #55616d;
+  /* Keycaps: the things you press. */
+  --key: #1b2733;
+  --key-ink: #f6f7f8;
+  --key-hover: #2b3b4b;
+  /* Where you are, in the list. */
+  --current: #1b2733;
+  --current-ink: #f6f7f8;
+
+  /* The screen. The same in both themes: glass does not follow the room. */
+  --screen: #0d2730;
+  --grid: #1c414d;
+  --screen-ink: #86a9b3;
+  --trace: #f6c445;
+  --ghost: #4fd0e3;
+
+  /* Lamps. */
+  --ok: #1f8a5b;
+  --changed: #b86e00;
+  --new: #2468c9;
+  --bad: #c43a3a;
+  --focus: #2468c9;
+  /* The lamp colours as text: darker, to be read at the size of a word. */
+  --ok-ink: #18704a;
+  --changed-ink: #8a5300;
+  --new-ink: #1c55a8;
+  --bad-ink: #ab2c2c;
+
+  --radius: 6px;
+  --side: 284px;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --panel: #161b20;
+  --raised: #1e252c;
+  --sunk: #10151a;
+  --line: #2e3842;
+  --ink: #e8ecef;
+  --ink-2: #aab4be;
+  --ink-3: #8d99a5;
+  --key: #e8ecef;
+  --key-ink: #161b20;
+  --key-hover: #ffffff;
+  --current: #2a3643;
+  --current-ink: #f2f5f7;
+  --screen: #0a2029;
+  --ok: #4cc38a;
+  --changed: #f0a93b;
+  --new: #6aa6ff;
+  --bad: #f07178;
+  --focus: #6aa6ff;
+  --ok-ink: #4cc38a;
+  --changed-ink: #f0a93b;
+  --new-ink: #8ab8ff;
+  --bad-ink: #f58a90;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--panel);
+  color: var(--ink);
+  font: 400 15px/1.5 var(--font);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+p,
+ul,
+ol,
+dl,
+dd,
+pre,
+table,
+fieldset {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+code,
+kbd,
+pre {
+  font-family: var(--mono);
+  font-size: 0.87em;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 0.35em;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink-3);
+  font-size: 0.74em;
+  line-height: 1.5;
+  text-align: center;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.icon {
+  flex: none;
+}
+
+/* Headings are set narrow and heavy, the way a front panel is lettered. */
+h1,
+h2,
+.side-title {
+  font-stretch: 82%;
+  font-weight: 700;
+  letter-spacing: 0.005em;
+  line-height: 1.15;
+}
+
+h1 {
+  font-size: 2.3rem;
+}
+
+h2 {
+  font-size: 1.15rem;
+}
+
+/* ---------- The shell ---------- */
+
+.shell {
+  display: grid;
+  grid-template-columns: var(--side) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  height: 100%;
+  overflow: hidden;
+}
+
+.main {
+  overflow-y: auto;
+  min-width: 0;
+}
+
+main {
+  max-width: 1080px;
+  padding: 28px 40px 96px;
+}
+
+.scrim {
+  display: none;
+}
+
+/* ---------- The list ---------- */
+
+.side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-right: 1px solid var(--line);
+  background: var(--raised);
+  font-size: 0.92rem;
+}
+
+.side-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 12px;
+}
+
+.side-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px 16px 12px;
+  font-size: 1.12rem;
+  text-decoration: none;
+}
+
+.side .side-close {
+  display: none;
+}
+
+.side-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 10px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink-3);
+}
+
+.side-search:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.side-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+}
+
+.side-search input::placeholder {
+  color: var(--ink-3);
+}
+
+.side-filter span {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.side-found {
+  padding: 2px 8px 0;
+  color: var(--ink-2);
+  font-size: 0.86rem;
+}
+
+.side-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 12px 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--changed);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink);
+  font-size: 0.86rem;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.side-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 8px 24px;
+  border-top: 1px solid var(--line);
+}
+
+.side-branch {
+  display: flex;
+  align-items: center;
+}
+
+.side-toggle {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 28px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink-3);
+}
+
+.side-toggle[aria-expanded="true"] .icon {
+  transform: rotate(90deg);
+}
+
+.side-group,
+.side-sound {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 8px;
+  border-radius: 5px;
+  text-decoration: none;
+}
+
+.side-group {
+  font-weight: 650;
+}
+
+.side-sound {
+  color: var(--ink-2);
+}
+
+.side-group:hover,
+.side-sound:hover {
+  background: var(--sunk);
+  color: var(--ink);
+}
+
+/* The row you are on is dark in both themes, so its lamps take the colours made for dark. */
+.side-group[aria-current="page"],
+.side-sound[aria-current="page"] {
+  --ok: #4cc38a;
+  --changed: #f0a93b;
+  --new: #8ab8ff;
+  --bad: #f58a90;
+  --changed-ink: #f0a93b;
+  --new-ink: #8ab8ff;
+  --bad-ink: #f58a90;
+  background: var(--current);
+  color: var(--current-ink);
+}
+
+.side-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-count {
+  color: var(--ink-3);
+  font-size: 0.82rem;
+}
+
+[aria-current="page"] .side-count {
+  color: inherit;
+  opacity: 0.7;
+}
+
+.side-heading {
+  padding: 12px 8px 2px;
+  color: var(--ink-3);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.side-empty {
+  padding: 12px 8px;
+  color: var(--ink-2);
+}
+
+/* ---------- Lamps ---------- */
+
+/* A lamp with its word: in a list, where nothing else says what the lamp shows. */
+.status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.status-changed {
+  color: var(--changed-ink);
+}
+
+.status-new {
+  color: var(--new-ink);
+}
+
+.status-error {
+  color: var(--bad-ink);
+}
+
+.lamp {
+  display: inline-block;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  vertical-align: 0.02em;
+}
+
+.lamp-match {
+  background: var(--ok);
+}
+
+/* Changed is a diamond, new is a ring, an error is a square: shape says it without colour. */
+.lamp-changed {
+  border-radius: 1px;
+  background: var(--changed);
+  transform: rotate(45deg) scale(0.9);
+}
+
+.lamp-new {
+  border: 2px solid var(--new);
+}
+
+.lamp-error {
+  border-radius: 1px;
+  background: var(--bad);
+}
+
+/* ---------- Across the top ---------- */
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 52px;
+  padding: 8px 40px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.top .top-menu {
+  display: none;
+}
+
+.crumbs {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: 0.92rem;
+  white-space: nowrap;
+}
+
+.crumbs li + li::before {
+  content: "/";
+  margin: 0 8px;
+  color: var(--line);
+}
+
+.crumbs a {
+  text-decoration: none;
+}
+
+.crumbs a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.crumbs li:last-child {
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+
+.top-tools {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.summary-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--raised);
+  font-size: 0.88rem;
+  white-space: nowrap;
+}
+
+a.summary {
+  text-decoration: none;
+}
+
+a.summary:hover,
+a.summary[aria-current="page"] {
+  border-color: var(--ink-2);
+}
+
+.summary-changed {
+  border-color: var(--changed);
+}
+
+.summary-new {
+  border-color: var(--new);
+}
+
+.summary-error {
+  border-color: var(--bad);
+}
+
+.summary-short {
+  display: none;
+}
+
+.summary-go {
+  margin-left: 2px;
+  padding-left: 9px;
+  border-left: 1px solid var(--line);
+  font-weight: 650;
+}
+
+.summary.quiet {
+  border-color: transparent;
+  background: none;
+  color: var(--ink-2);
+}
+
+.busy {
+  opacity: 0.6;
+}
+
+.volume {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-2);
+}
+
+.volume input {
+  width: 84px;
+  accent-color: var(--key);
+}
+
+.menu {
+  position: relative;
+}
+
+.menu-volume,
+.find-box {
+  display: none;
+}
+
+.menu-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 10;
+  display: grid;
+  gap: 14px;
+  width: 320px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+  box-shadow: 0 12px 32px rgb(10 20 30 / 0.18);
+  font-size: 0.92rem;
+}
+
+.choice {
+  border: 0;
+}
+
+.choice legend {
+  margin-bottom: 4px;
+  padding: 0;
+  color: var(--ink-2);
+  font-size: 0.86rem;
+}
+
+.check {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.check input {
+  accent-color: var(--key);
+}
+
+.shortcuts {
+  display: grid;
+  gap: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+}
+
+.shortcuts div {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+}
+
+/* ---------- Keys: what you press ---------- */
+
+.key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--key);
+  border-radius: var(--radius);
+  background: var(--key);
+  color: var(--key-ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.key:hover {
+  border-color: var(--key-hover);
+  background: var(--key-hover);
+}
+
+.key:active {
+  transform: translateY(1px);
+}
+
+.key:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.key.quiet {
+  border-color: var(--line);
+  background: none;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.key.quiet:hover {
+  border-color: var(--ink-3);
+  background: var(--sunk);
+}
+
+/* A switch that is on is lit, not filled: the filled key is the one that plays. */
+.key.quiet[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--sunk);
+  box-shadow: inset 0 -3px 0 var(--trace);
+  font-weight: 650;
+}
+
+.key.small {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 0.86rem;
+}
+
+.key.square {
+  width: 34px;
+  padding: 0;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+.key.round {
+  width: 34px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+/* In the dark, a column of white keys outshines the sounds next to them: these are quieter. */
+:root[data-theme="dark"] .row .key.round:not(.quiet) {
+  border-color: var(--line);
+  background: var(--raised);
+  color: var(--trace);
+}
+
+:root[data-theme="dark"] .row .key.round:not(.quiet):hover {
+  border-color: var(--ink-3);
+  background: var(--current);
+}
+
+/* The play key carries the colour of the trace: it is what makes the screen move. */
+.key.play .icon {
+  color: var(--trace);
+}
+
+:root[data-theme="dark"] .key.play .icon {
+  color: #a86a00;
+}
+
+.key kbd {
+  border-color: color-mix(in srgb, currentColor 35%, transparent);
+  color: inherit;
+  opacity: 0.75;
+}
+
+.segments {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+
+.segments button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+}
+
+.segments button[aria-pressed="true"] {
+  background: var(--key);
+  color: var(--key-ink);
+}
+
+.tag {
+  padding: 1px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink-2);
+  font-size: 0.82rem;
+}
+
+.tag:hover {
+  border-color: var(--ink-3);
+  color: var(--ink);
+}
+
+/* ---------- A sound ---------- */
+
+.sound-head {
+  max-width: 68ch;
+}
+
+.sound-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.sound-name code {
+  margin-right: 6px;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+
+.lede {
+  margin-top: 14px;
+  font-size: 1.12rem;
+  line-height: 1.45;
+}
+
+.use {
+  margin-top: 8px;
+  color: var(--ink-2);
+}
+
+.use span {
+  margin-right: 6px;
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.bench {
+  margin-top: 24px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--raised);
+}
+
+.screen {
+  position: relative;
+  overflow: hidden;
+  border-radius: 9px 9px 0 0;
+  background: var(--screen);
+  cursor: crosshair;
+}
+
+.screen canvas {
+  display: block;
+}
+
+.screen-head {
+  position: absolute;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  margin-left: -1px;
+  background: #fff;
+  box-shadow: 0 0 8px rgb(255 255 255 / 0.9);
+  pointer-events: none;
+}
+
+.screen-error {
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  min-height: 190px;
+  padding: 24px;
+  color: var(--screen-ink);
+  cursor: default;
+}
+
+.screen-error p:first-child {
+  color: var(--trace);
+  font-weight: 650;
+}
+
+.transport {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+}
+
+.variation {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+}
+
+.variation-label {
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+
+.variation output {
+  min-width: 5.5em;
+  text-align: center;
+}
+
+.push {
+  margin-left: auto;
+}
+
+/* ---------- Against the snapshot ---------- */
+
+.snap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-top: 14px;
+}
+
+.snap-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 0.92rem;
+}
+
+.snap-path {
+  color: var(--ink-3);
+}
+
+.snap-changed,
+.snap-new,
+.snap-error {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--changed);
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.snap-new {
+  border-left-color: var(--new);
+}
+
+.snap-error {
+  border-left-color: var(--bad);
+}
+
+.snap > p {
+  max-width: 68ch;
+  color: var(--ink-2);
+}
+
+.snap-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 24px;
+}
+
+.snap-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.05rem;
+}
+
+/* The way through what needs a look: where you are, and what comes next. */
+.snap-queue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  font-size: 0.92rem;
+}
+
+.snap-queue a {
+  color: var(--ink-2);
+}
+
+.snap-queue .snap-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* What changed, as a table: what it is a change of on the left, how on the right. */
+.snap-details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 20px;
+  max-width: 76ch;
+}
+
+.snap-details li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.snap-details li span:first-child {
+  color: var(--ink-2);
+}
+
+.snap-details .snap-whole {
+  grid-column: 1 / -1;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+
+.snap-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.listen {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.swatch-now {
+  background: var(--trace);
+}
+
+.swatch-then {
+  background: var(--ghost);
+}
+
+/* ---------- Measurements and code ---------- */
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+  gap: 36px;
+  margin-top: 36px;
+}
+
+.measure h2 {
+  margin-bottom: 10px;
+}
+
+.facts div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.facts dt {
+  color: var(--ink-2);
+}
+
+.facts dd {
+  text-align: right;
+}
+
+.facts small {
+  display: block;
+  color: var(--ink-3);
+  font-size: 0.82rem;
+}
+
+.bands {
+  width: 100%;
+  margin-top: 20px;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.bands caption {
+  padding-bottom: 6px;
+  color: var(--ink-2);
+  text-align: left;
+}
+
+.bands th {
+  width: 3.2em;
+  padding: 3px 0;
+  color: var(--ink-2);
+  font-weight: 400;
+  text-align: left;
+}
+
+.bands-bar {
+  padding: 3px 8px;
+}
+
+.bands-bar span {
+  display: block;
+  height: 8px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+
+.bands-value {
+  width: 4.6em;
+  color: var(--ink-2);
+  text-align: right;
+}
+
+.warnings {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-left: 4px solid var(--changed);
+  background: var(--raised);
+  font-size: 0.92rem;
+}
+
+.warnings li + li {
+  margin-top: 6px;
+}
+
+.tabs {
+  min-width: 0;
+}
+
+.tabs-bar {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs-bar button {
+  padding: 6px 12px 8px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.tabs-bar button:hover {
+  color: var(--ink);
+}
+
+.tabs-bar button[aria-selected="true"] {
+  border-bottom-color: var(--ink);
+  color: var(--ink);
+}
+
+.tabs-bar .tabs-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  font-size: 0.86rem;
+  font-weight: 500;
+}
+
+.tabs-note {
+  margin-top: 10px;
+  color: var(--ink-3);
+  font-size: 0.86rem;
+}
+
+.code {
+  max-height: 460px;
+  margin-top: 10px;
+  padding: 14px 16px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  font-size: 0.84rem;
+  line-height: 1.6;
+  tab-size: 2;
+  /* A line longer than the box goes on below, where it can be read, not past the edge. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tok-comment {
+  color: var(--ink-3);
+  font-style: italic;
+}
+
+.tok-string {
+  color: var(--ok-ink);
+}
+
+.tok-keyword {
+  color: var(--new-ink);
+}
+
+.tok-number {
+  color: var(--changed-ink);
+}
+
+.tok-call {
+  font-weight: 650;
+}
+
+/* ---------- A collection ---------- */
+
+.collection-head {
+  max-width: 68ch;
+}
+
+.collection-head .lede {
+  margin-top: 12px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+/* A line of its own, always: what it says changes length, and the list under it must not jump. */
+.actions-note {
+  flex: 1 0 100%;
+  color: var(--ink-3);
+  font-size: 0.86rem;
+}
+
+.group {
+  margin-top: 36px;
+}
+
+.collection-head + .group {
+  margin-top: 28px;
+}
+
+.group-head {
+  max-width: 68ch;
+  margin-bottom: 8px;
+}
+
+.group-head h2 a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-decoration: none;
+}
+
+.group-head h2 .icon {
+  color: var(--ink-3);
+}
+
+.group-head h2 a:hover {
+  text-decoration: underline;
+}
+
+.group-head p {
+  margin-top: 2px;
+  color: var(--ink-2);
+}
+
+.rows {
+  border-top: 1px solid var(--line);
+}
+
+.collection-head + .rows {
+  margin-top: 24px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto 4.2em auto;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+.row-playing {
+  background: var(--raised);
+}
+
+.row-main {
+  display: grid;
+  min-width: 0;
+  text-decoration: none;
+}
+
+.row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-weight: 650;
+}
+
+.row-from {
+  color: var(--ink-3);
+  font-size: 0.86rem;
+  font-weight: 400;
+}
+
+.row-thumb {
+  cursor: pointer;
+}
+
+.confirm {
+  /* After the buttons beside the one that opened it, not between them. */
+  order: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--changed);
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.confirm p {
+  flex: 1 1 100%;
+}
+
+.paths {
+  display: grid;
+  gap: 4px;
+  color: var(--ink-2);
+}
+
+.row-main:hover .row-title {
+  text-decoration: underline;
+}
+
+.row-text {
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 0.92rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-length {
+  color: var(--ink-2);
+  font-size: 0.9rem;
+  text-align: right;
+}
+
+.thumb {
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--screen);
+  /* A bezel: the glass is close in tone to the panel around it when the panel is dark. */
+  box-shadow: inset 0 0 0 1px var(--grid);
+}
+
+/* Not rendered yet: a screen that is on and waiting, not a sound that is silent. */
+.thumb-waiting::after {
+  content: "";
+  position: absolute;
+  inset: 50% 12% auto;
+  height: 1px;
+  background: var(--screen-ink);
+  animation: waiting 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes waiting {
+  from {
+    opacity: 0.15;
+  }
+
+  to {
+    opacity: 0.6;
+  }
+}
+
+.thumb canvas {
+  display: block;
+}
+
+.thumb-error {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--trace);
+  font-size: 0.78rem;
+}
+
+.recipes {
+  max-width: 68ch;
+  margin-top: 10px;
+  color: var(--ink-3);
+  font-size: 0.9rem;
+}
+
+.problem {
+  margin: 8px 0;
+  padding: 12px 14px;
+  border-left: 4px solid var(--bad);
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+
+.problem pre {
+  margin-top: 6px;
+  overflow-x: auto;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+}
+
+.index {
+  margin-top: 32px;
+  border-top: 1px solid var(--line);
+}
+
+.index-row {
+  display: grid;
+  grid-template-columns: minmax(170px, 240px) minmax(0, 1fr);
+  gap: 24px;
+  padding: 16px 4px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* A folder: the scene as a whole, then the groups in it, set in from the edge. */
+.index-scene-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 16px;
+  padding: 18px 4px 12px;
+  border-bottom: 1px solid var(--line);
+  text-decoration: none;
+}
+
+.index-scene-head .index-title {
+  font-size: 1.45rem;
+}
+
+.index-scene-head:hover .index-title {
+  text-decoration: underline;
+}
+
+.index-scene .index-row {
+  margin-left: 20px;
+}
+
+.index-main {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  text-decoration: none;
+}
+
+.index-main:hover .index-title {
+  text-decoration: underline;
+}
+
+.index-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-stretch: 82%;
+  font-size: 1.2rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* The mark of a way in: these headings open the scene or the group. */
+.index-title .icon {
+  color: var(--ink-3);
+}
+
+.index-count {
+  color: var(--ink-3);
+  font-size: 0.9rem;
+}
+
+.index-body {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.index-text {
+  max-width: 68ch;
+  color: var(--ink-2);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  /* Every screen on one line, whatever the names under them run to. */
+  align-items: start;
+  gap: 10px 8px;
+}
+
+.chip {
+  display: grid;
+  gap: 3px;
+  width: 92px;
+}
+
+.chip-screen {
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+}
+
+.chip-screen:hover .thumb,
+.chip-screen[aria-pressed="true"] .thumb {
+  outline: 2px solid var(--trace);
+  outline-offset: 1px;
+}
+
+.chip-name {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: 0.8rem;
+  line-height: 1.25;
+  text-decoration: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.chip-name .lamp {
+  width: 7px;
+  height: 7px;
+}
+
+.chip-name:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.empty {
+  display: grid;
+  gap: 14px;
+  max-width: 68ch;
+  padding-top: 24px;
+}
+
+/* ---------- Said briefly ---------- */
+
+.toast {
+  position: fixed;
+  right: 0;
+  bottom: 24px;
+  left: var(--side);
+  z-index: 20;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.toast span {
+  max-width: min(560px, 90%);
+  padding: 9px 16px;
+  border-radius: var(--radius);
+  background: var(--key);
+  color: var(--key-ink);
+  box-shadow: 0 8px 24px rgb(10 20 30 / 0.25);
+  font-size: 0.92rem;
+}
+
+/* ---------- Narrow screens: the list becomes a drawer ---------- */
+
+@media (max-width: 860px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .side {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 30;
+    width: min(var(--side), 86vw);
+    transform: translateX(-100%);
+    /* Closed, it is gone for keys and readers too, once it has slid away. */
+    visibility: hidden;
+    transition:
+      transform 0.18s ease,
+      visibility 0s 0.18s;
+  }
+
+  .shell-menu .side {
+    transform: none;
+    visibility: visible;
+    box-shadow: 0 0 40px rgb(10 20 30 / 0.35);
+    transition: transform 0.18s ease;
+  }
+
+  .shell-menu .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    display: block;
+    border: 0;
+    background: rgb(10 20 30 / 0.4);
+  }
+
+  .top {
+    padding: 8px 16px;
+  }
+
+  .top .top-menu {
+    display: inline-flex;
+    width: 34px;
+    padding: 0;
+  }
+
+  .volume,
+  .side-search kbd,
+  .key kbd {
+    display: none;
+  }
+
+  main {
+    padding: 20px 16px 96px;
+  }
+
+  h1 {
+    font-size: 1.8rem;
+  }
+
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  .side .side-close {
+    display: inline-flex;
+  }
+
+  .menu-volume {
+    display: block;
+  }
+
+  /* No room for two columns: what it is a change of goes over how it changed. */
+  .snap-details {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .snap-details li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .snap-details li span:first-child:not(.snap-whole) {
+    font-size: 0.86rem;
+  }
+
+  .menu-volume .volume {
+    display: flex;
+  }
+
+  .menu-volume .volume input {
+    flex: 1;
+  }
+
+  /* The box to search with comes first, then what it found. */
+  .collection-head:has(.find-box) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .find-box {
+    order: -1;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--raised);
+    color: var(--ink-3);
+  }
+
+  .find-box:focus-within {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+
+  .find-box input {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 0;
+    border: 0;
+    outline: 0;
+    background: none;
+    color: var(--ink);
+  }
+
+  /* As many screens as fit across, sharing the width: no ragged edge on the right. */
+  .chips {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 92px);
+    justify-content: space-between;
+    gap: 12px 10px;
+  }
+
+  .chip-name {
+    padding: 3px 0;
+    font-size: 0.86rem;
+  }
+
+  /* No room for the picture: the words get it, and wrap rather than be cut short. */
+  .row {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    gap: 10px;
+  }
+
+  /* Out of sight, but still on the page: it is the thumbnail that finds out how long the sound is. */
+  .row-thumb {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .row {
+    position: relative;
+  }
+
+  .row-length {
+    width: auto;
+    font-size: 0.86rem;
+  }
+
+  .row-text {
+    display: -webkit-box;
+    overflow: hidden;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+
+  .index-scene .index-row {
+    margin-left: 0;
+  }
+
+  .key {
+    padding: 0 11px;
+  }
+
+  .push {
+    margin-left: 0;
+  }
+
+  .index-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .variation {
+    margin-left: 0;
+  }
+
+  .toast {
+    left: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .menu > .key {
+    font-size: 0;
+    gap: 0;
+  }
+
+  .menu > .key {
+    width: 34px;
+    padding: 0;
+  }
+
+  /* Room for one crumb: the way up. */
+  .crumbs li:not(.crumb-up):not(:only-child) {
+    display: none;
+  }
+
+  .crumbs li.crumb-up::before {
+    content: "‹";
+    margin: 0 6px 0 0;
+    color: var(--ink-2);
+  }
+
+  .crumbs li.crumb-up {
+    overflow: hidden;
+    color: var(--ink);
+    text-overflow: ellipsis;
+  }
+
+  .summary-go,
+  .summary-long {
+    display: none;
+  }
+
+  .summary .summary-short {
+    display: inline;
+  }
+
+  .menu-panel {
+    position: fixed;
+    top: 60px;
+    right: 8px;
+    left: 8px;
+    width: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
