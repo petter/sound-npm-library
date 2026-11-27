@@ -1,0 +1,21 @@
+{
+  "name": "@sound-npm-library/sounds",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The sounds being worked on in this repository, shown in the playground and held still by its snapshots.",
+  "license": "ISC",
+  "type": "module",
+  "scripts": {
+    "build": "sound-playground build",
+    "dev": "sound-playground dev",
+    "test": "sound-playground test",
+    "test:update": "sound-playground test --update",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@sound-npm-library/playground": "workspace:^",
+    "@types/node": "^26.6.10",
+    "sound-npm-library": "workspace:^",
+    "typescript": "^7.0.2"
+  }
+}
