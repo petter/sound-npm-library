@@ -1,0 +1,177 @@
+# sound-npm-library
+
+> Describe sound effects in TypeScript. A sound is an immutable value built from a small
+> vocabulary; it renders to samples, a WAV file, or plays through Web Audio. No audio files.
+> You cannot hear, so the library tells you what a sound is like: use `describe()`.
+
+Recipes by intent and by adjective ("brighter", "punchier"): docs/cookbook.md.
+
+## How to work
+
+1. Write the sound as an exported value: `export const click: Sound = ...`.
+2. Run `npx sound-npm-library describe path/to/sounds.ts` (or call `describe(sound)`).
+3. Read length, peak, centre (brightness), pitch and warnings. Fix every warning.
+4. To change a sound, edit, then `describe(after, { compare: before })` and check the
+   numbers moved the way the request asked.
+
+## Imports
+
+```ts
+import {
+  sine, triangle, saw, square, noise, silence,     // sources
+  mix, seq, pick,                                  // combining
+  slide, curve, lfo,                               // values that move
+  vary, rand,                                      // values that differ per render
+  hz, cents, semitones, db,                        // helpers
+  bell, brass, click, thud, whoosh, chime, coin, denied, success, explosion,  // kit
+  render, toWav, toDataUri, analyze, describe, fromJSON, isSound,
+  type Sound, type Signal, type Freq,
+} from "sound-npm-library";
+import { createPlayer, toAudioBuffer, toBlobUrl } from "sound-npm-library/web";   // browser
+import { writeWav } from "sound-npm-library/node";                                // Node
+```
+
+## Two kinds
+
+- `Signal`: endless. Sources return it. Effects keep it a `Signal`.
+- `Sound`: finite. A shaper (`.pluck`, `.env`, `.for`) turns a `Signal` into a `Sound`.
+- Only a `Sound` has `.at()`, and only a `Sound` goes into `seq`, `render`, `play`, `toWav`.
+- `mix` and `pick` take all `Signal`s or all `Sound`s, never both.
+- Error `sine(440) never ends: add .pluck(), .env() or .for()` means: shape it.
+
+## Sources (endless, mono, full level)
+
+```ts
+sine(freq)       // pure, soft
+triangle(freq)   // hollow, woody
+saw(freq)        // bright, buzzy; brass and strings
+square(freq)     // reedy, retro
+noise()          // white: clicks, hiss, swishes (by how it is filtered)
+noise("pink")    // softer, more natural; peaks higher than white
+noise("brown")   // low rumble; peaks higher than white
+silence(seconds) // a Sound; useful in seq
+```
+
+`freq` is Hz or a note name: `"C4"`, `"F#3"`, `"Bb2"` (A4 = 440). `hz("C4")` gives the number.
+
+## Shapers (make it finite)
+
+```ts
+.pluck(decay, attack = 0.003)   // strike: fast in, exponential out. Length = attack + decay.
+.env({ attack = 0.005, decay = 0, sustain = 1, hold = 0, release = 0.05 })
+                                // sustain is a LEVEL (0..1); hold is the TIME at it.
+                                // Length = attack + decay + hold + release.
+                                // sustain < 1 needs decay >= 0.005.
+.for(seconds)                   // flat, with 5 ms fades
+```
+
+A shaper cuts everything before it, including a reverb tail. Chain order is signal order:
+source, then filters, then shaper, then gain, then reverb.
+
+## Effects (on a Signal or a Sound)
+
+```ts
+.gain(level)                 // linear. 0.5 is about -6 dB. db(-6) converts.
+.pan(position)               // -1 left .. 1 right. Makes the sound stereo.
+.lowpass(freq, q = 0.707)    // remove highs: darker, further away
+.highpass(freq, q = 0.707)   // remove lows: thinner
+.bandpass(freq, q = 1)       // keep a band; higher q is narrower and more pitched
+.drive(amount)               // 0..1 distortion. LOUD: put .gain() after it.
+.delay(time, { feedback = 0.3, mix = 0.3 })   // echoes; mix = level of the first echo
+.reverb(mix, { decay = 1.2, damp = 0.5 })     // room; mix 0 dry .. 1 all room. Stereo.
+.tune(ratio)                 // multiply every oscillator and filter frequency beneath
+```
+
+Put `.reverb()` once, outermost. `semitones(12)` and `cents(7)` give ratios for `.tune()`.
+
+## Time
+
+```ts
+mix(a, b, c)              // together. Levels ADD: three sounds at 0.5 can reach 1.5.
+seq(a, b, c)              // one after the other, by body; tails overlap
+seq([a, b, c], { gap: 0.05 })
+sound.at(seconds)         // start later inside a mix
+```
+
+Repeats and conditionals are plain TypeScript: `mix(...notes.map((n, i) => bell(n).at(i * 0.1)))`.
+
+## Values that move (in frequency and level slots only)
+
+```ts
+slide(from, to)                         // over the whole body of the sound around it
+slide(from, to, { over: 0.05 })         // over 0.05 s, then holds `to`
+curve([[0, 200], [0.06, 1400], [0.5, 500]])   // [seconds, value], times increasing
+lfo(rate, { from, to, wave: "sine" })   // swings between from and to; "sine" | "triangle"
+```
+
+Default shape: `"exp"` (even in pitch) in frequencies, `"linear"` in levels. `"exp"` needs
+values above 0: for a slide to or from 0 pass `{ shape: "linear" }`.
+
+Slots: time slots (`.at`, `.pluck`, `.env` stages, `.for`, delay time, reverb decay) take a
+number or a random value. Frequency slots take a number, note name, random or moving value.
+Level slots (`.gain`, `.pan`, `q`, `.tune`) take a number, random or moving value.
+
+## Values that differ per render
+
+```ts
+vary(base, amount)           // base x (1 +/- amount): vary(1900, 0.08)
+rand(min, max)
+pick([a, b], { weights: [3, 2] })   // numbers give a number; Sounds give a Sound
+```
+
+- Rolled once per render. `render(sound, { seed })` is reproducible; the player uses a new
+  seed per variation.
+- One object, one roll: the same `vary(...)` object used twice has the same value twice.
+  `const c = click(); seq(c, c)` plays the same click twice; `seq(click(), click())` two.
+- Never do arithmetic on them (`440 * vary(1, 0.1)` throws). Write `vary(440, 0.1)`, or
+  vary a whole group: `mix(...).tune(vary(1, 0.08))`.
+
+## Outputs
+
+```ts
+render(sound, { seed = 0, sampleRate = 44100, channels?, maxSeconds = 60 })
+  // -> { sampleRate, channels: Float32Array[], body, tail, seed, warnings }
+toWav(sound, { bitDepth = 16 })     // Uint8Array of a WAV file. 16 | 24 | 32 (float)
+toDataUri(sound)                    // "data:audio/wav;base64,..."
+analyze(sound)                      // numbers: see below
+describe(sound, { compare? })       // the same as text
+await writeWav("public/sfx/click.wav", sound, { seed: 1 })      // Node
+const player = createPlayer();      // browser. One per page.
+player.play(sound, { at?, gain?, pan?, seed? });   // returns { stop() }
+player.preload(a, b, c);            // render ahead of time
+player.muted = true; player.volume = 0.5; player.onMuteChange(fn);
+toAudioBuffer(audioContext, sound)  // for Web Audio, Tone.js, game engines
+toBlobUrl(sound)                    // for <audio>, new Audio(url), Howler
+```
+
+The player makes its audio context on the first press on the page; `play` before that is
+skipped silently. Create the player at startup, not inside a click handler.
+
+CLI: `npx sound-npm-library render file.ts --out dir`, `describe file.ts`,
+`describe file.ts#name`, `--json`, `--seed n`, `--rate hz`, `--bits 16|24|32`. It finds
+exported `Sound` values; exported functions are skipped, so export a value.
+
+## Reading analyze / describe
+
+- `body`, `tail`: seconds. Tail is reverb or delay ringing on.
+- `peakDb`: above 0 clips. Aim for -12 to -6 dBFS for most effects, -18 to -12 for small UI
+  sounds. `clippedSamples > 0`: lower the gain.
+- `rmsDb`: overall loudness. Compare sounds that should feel equally loud.
+- `centroidHz`: brightness. Under 500 dull or low, 1000 to 3000 present, over 4000 bright or hissy.
+- `pitchHz`: the note, or null for noise.
+- `bands`: sub (<60 Hz), low (<250), mid (<2 k), high (<6 k), air. Phone speakers play
+  little below 250 Hz: a sound living only in `sub` and `low` will vanish there.
+- `onsets`: when things start. A double knock should show two.
+- `slices`: up to eight stretches with level, centre and pitch: the shape over time.
+- `warnings`: fix them all.
+
+## Common mistakes
+
+- Forgetting the shaper: `noise().lowpass(800)` is endless. Add `.pluck()`, `.env()` or `.for()`.
+- Summing layers at full level: give each layer a `.gain()` so the mix peaks under 1.
+- `sustain` as a duration: it is a level. Use `hold` for time.
+- Milliseconds: every time is in seconds. A click is `0.03`, not `30`.
+- Reverb inside a recipe that is then repeated: reverb once, outermost.
+- Shaping after reverb: `.reverb(0.3).for(0.2)` cuts the tail off.
+- Expecting `pluck(0.5)` of a low sine to be loud on a phone: add a mid layer or noise.
+- Exporting a function and expecting the CLI to render it: export a value.
