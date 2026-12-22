@@ -67,10 +67,11 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
   return text === "" ? {} : JSON.parse(text);
 }
 
-function idsOf(body: unknown): Set<string> | null {
-  if (typeof body !== "object" || body === null || !("ids" in body)) return null;
-  const { ids } = body;
-  return Array.isArray(ids) ? new Set(ids.filter((id) => typeof id === "string")) : null;
+/** A list of strings under `key`, or `null` when what is there is anything else. */
+function listAt(body: unknown, key: string): string[] | null {
+  if (typeof body !== "object" || body === null || !(key in body)) return null;
+  const list: unknown = Reflect.get(body, key);
+  return Array.isArray(list) && list.every((item) => typeof item === "string") ? list : null;
 }
 
 /** Answers the page: how the snapshots stand, what one holds, and accepting what changed. */
@@ -100,13 +101,20 @@ function api(server: ViteDevServer, project: Project) {
       } else if (route === "update" && request.method === "POST") {
         // Only this page may change files: another site cannot set the header.
         if (request.headers[API_HEADER] !== "1") return send(response, 403, { error: "forbidden" });
-        const ids = idsOf(await readBody(request));
+        // Exactly what the page showed is accepted, and nothing it did not: the sounds by id,
+        // the obsolete snapshots by path. A request that names neither is not understood.
+        let body: unknown;
+        try {
+          body = await readBody(request);
+        } catch {
+          return send(response, 400, { error: "the body is not JSON" });
+        }
+        const ids = listAt(body, "ids");
+        const prune = listAt(body, "prune") ?? [];
+        if (ids === null) return send(response, 400, { error: "ids must be a list of sound ids" });
+        const wanted = new Set(ids);
         await inTurn(() =>
-          runSnapshots(
-            project,
-            loader,
-            ids ? { write: "all", only: (id) => ids.has(id) } : { write: "all" },
-          ),
+          runSnapshots(project, loader, { write: "all", only: (id) => wanted.has(id), prune }),
         );
         send(response, 200, await inTurn(() => runSnapshots(project, loader)));
       } else send(response, 404, { error: "not found" });

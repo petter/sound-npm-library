@@ -33,13 +33,19 @@ export async function fetchReport(): Promise<SnapshotReport> {
   return answer(await fetch(url("status"), { cache: "no-store" }));
 }
 
-/** Accepts what these sounds render to now as their snapshots. Without ids: every sound. */
-export async function acceptSnapshots(ids?: readonly string[]): Promise<SnapshotReport> {
+/**
+ * Accepts what these sounds render to now as their snapshots, and deletes these obsolete
+ * snapshots. Exactly these: the server does nothing that is not named here.
+ */
+export async function acceptSnapshots(
+  ids: readonly string[],
+  prune: readonly string[] = [],
+): Promise<SnapshotReport> {
   return answer(
     await fetch(url("update"), {
       method: "POST",
       headers: { "content-type": "application/json", "x-sound-playground": "1" },
-      body: JSON.stringify(ids ? { ids } : {}),
+      body: JSON.stringify({ ids, prune }),
     }),
   );
 }

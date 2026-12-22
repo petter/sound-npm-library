@@ -7,8 +7,9 @@ import type { Entry, Group } from "../../shared/model.ts";
 import type { SnapshotStatus } from "../../shared/status.ts";
 import { play } from "../actions.ts";
 import { Icon } from "../icons.tsx";
+import { useListed } from "../listed.ts";
 import type { AppState, Route } from "../state.ts";
-import { app, endReview, hrefOf, listed, resultOf, search, soundRoute } from "../state.ts";
+import { app, endReview, hrefOf, resultOf, search, soundRoute } from "../state.ts";
 import { useStore } from "../store.ts";
 import type { Branch } from "../tree.ts";
 import { countOf, groupsOf, treeOf } from "../tree.ts";
@@ -124,13 +125,7 @@ function BranchView({ branch, depth }: { branch: Branch; depth: number }): JSX.E
 }
 
 function Results(): JSX.Element {
-  // The list itself is new on every change; its ids say whether it differs.
-  const signature = useStore(app, (state) =>
-    listed(state)
-      .map((each) => each.entry.id)
-      .join("\n"),
-  );
-  const found = useMemo(() => listed(app.get()), [signature]);
+  const found = useListed();
   if (found.length === 0) return <p class="side-empty">No sound matches.</p>;
   const groups = [...new Set(found.map((each) => each.group))];
   return (

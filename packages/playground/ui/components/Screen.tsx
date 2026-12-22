@@ -219,8 +219,30 @@ export function Screen({ take, ghost, keys, spectrum, onSeek }: ScreenProps): JS
     onSeek(Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * total);
   };
 
+  /** Left and right play from a twentieth of the sound earlier or later; Home from the start. */
+  const step = (event: KeyboardEvent): void => {
+    const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    if (by === 0 && event.key !== "Home") return;
+    event.preventDefault();
+    const from = event.key === "Home" ? 0 : (deck.position() ?? 0) + (by * total) / 20;
+    onSeek(Math.min(total, Math.max(0, from)));
+  };
+
   return (
-    <div class="screen" ref={frame} style={{ height: `${height}px` }} onClick={seek}>
+    <div
+      class="screen"
+      ref={frame}
+      style={{ height: `${height}px` }}
+      role="slider"
+      tabIndex={0}
+      aria-label="Where to play from"
+      aria-valuemin={0}
+      aria-valuemax={Number(total.toFixed(3))}
+      aria-valuenow={0}
+      aria-valuetext={`${total.toFixed(2)} seconds long; arrow keys play from earlier or later`}
+      onClick={seek}
+      onKeyDown={step}
+    >
       <canvas ref={canvas} style={{ width: "100%", height: `${height}px` }} />
       <div class="screen-head" ref={head} style={{ height: `${height - AXIS_HEIGHT}px` }} hidden />
     </div>

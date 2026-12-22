@@ -33,18 +33,27 @@ export interface PlayOptions {
   readonly loop?: boolean;
   /** What to call it while it plays, when its title is not enough: its place in a run. */
   readonly heard?: string;
+  /** Whether this is a run of sounds playing its next one. */
+  readonly run?: boolean;
 }
 
-export function play(entry: Entry, options: PlayOptions = {}): void {
+/** Plays a sound. Says whether it could: a sound that cannot be rendered says why instead. */
+export function play(entry: Entry, options: PlayOptions = {}): boolean {
   const state = app.get();
   const seed = seedOf(state, entry);
   const take = tryTake(entry.sound, seed, state.info.sampleRate);
-  if (take instanceof Error) return toast(`${entry.name} cannot be rendered: ${take.message}`);
+  if (take instanceof Error) {
+    toast(`${entry.name} cannot be rendered: ${take.message}`);
+    return false;
+  }
+  // Anything played by hand ends a run of sounds: the run must not come back and cut it off.
+  if (!options.run) endRun();
   app.set({ heard: options.heard ?? entry.title });
   deck.play(take.audio, playKey(entry, seed), {
     loop: options.loop ?? state.settings.loop,
     ...(options.from === undefined ? {} : { from: options.from }),
   });
+  return true;
 }
 
 /** Whether a sound is what plays now: as it is, or as its snapshot holds it. */
@@ -60,6 +69,7 @@ export function toggle(entry: Entry): void {
 }
 
 export function playSnapshot(entry: Entry, pcm: Pcm, from?: number): void {
+  endRun();
   app.set({ heard: `${entry.title}, as its snapshot holds it` });
   deck.play(toAudioData(pcm, entry.seed), snapshotKey(entry), {
     loop: app.get().settings.loop,
@@ -177,19 +187,31 @@ function moveOn(): void {
   if (next) navigate(soundRoute(next.group, next.entry));
 }
 
-/** Accepts what sounds render to now as their snapshots: these ones, or every one that differs. */
-export async function accept(entries?: readonly Entry[]): Promise<void> {
+/**
+ * Accepts what these sounds render to now as their snapshots, and deletes these obsolete
+ * snapshots. Then says what happened: a snapshot that could not be written is not accepted.
+ */
+export async function accept(
+  entries: readonly Entry[],
+  prune: readonly string[] = [],
+): Promise<void> {
   const mine = ++asked;
   app.set({ checking: true });
   try {
-    const report = await acceptSnapshots(entries?.map((entry) => entry.id));
-    if (mine === asked) app.set({ report, checking: false, snapshotError: "" });
-    const [only] = entries ?? [];
-    toast(
-      entries?.length === 1 && only
-        ? `Accepted ${only.name} as its snapshot`
-        : "Accepted every change",
+    const report = await acceptSnapshots(
+      entries.map((entry) => entry.id),
+      prune,
     );
+    if (mine === asked) app.set({ report, checking: false, snapshotError: "" });
+    const failed = entries.filter((entry) => resultOf(report, entry.id)?.status !== "match");
+    const left = prune.filter((path) => report.obsolete.includes(path));
+    const [only] = entries;
+    if (failed.length + left.length > 0) {
+      const names = [...failed.map((entry) => entry.name), ...left].join(", ");
+      toast(`Could not accept ${names}: the snapshot could not be written`);
+    } else if (entries.length === 1 && only && prune.length === 0) {
+      toast(`Accepted ${only.name} as its snapshot`);
+    } else toast(`Accepted ${entries.length + prune.length} snapshots`);
     moveOn();
   } catch (error) {
     app.set({ checking: false });
@@ -240,32 +262,37 @@ export function downloadAll(title: string, groups: readonly Group[]): void {
 
 let queue: Entry[] = [];
 
+/** Ends a run of sounds, leaving whatever plays now to play. */
+function endRun(): void {
+  queue = [];
+  if (app.get().running) app.set({ running: false });
+}
+
 /** Plays sounds one after the other. Anything else that plays or stops ends the run. */
 export function playAll(entries: readonly Entry[]): void {
+  endRun();
   queue = [...entries];
   const total = entries.length;
   app.set({ running: total > 0 });
   const next = (): void => {
     const entry = queue.shift();
-    if (!entry) return app.set({ running: false });
+    if (!entry) return endRun();
     const key = playKey(entry, seedOf(app.get(), entry));
-    play(entry, { loop: false, heard: `${entry.title}, ${total - queue.length} of ${total}` });
+    const heard = `${entry.title}, ${total - queue.length} of ${total}`;
+    // A sound that cannot be rendered has said so: the run goes on with the one after it.
+    if (!play(entry, { loop: false, heard, run: true })) return next();
     const stop = deck.subscribe(() => {
       if (deck.playing?.key === key) return;
       stop();
-      // Ended by itself: go on. Replaced by something else: the run is over.
+      // Ended by itself, and the run is still on: go on. Otherwise the run is over.
       if (deck.playing === null && queue.length > 0) setTimeout(next, 180);
-      else {
-        queue = [];
-        app.set({ running: false });
-      }
+      else if (deck.playing === null || queue.length === 0) endRun();
     });
   };
   next();
 }
 
 export function stopAll(): void {
-  queue = [];
-  app.set({ running: false });
+  endRun();
   deck.stop();
 }

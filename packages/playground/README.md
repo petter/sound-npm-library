@@ -116,13 +116,18 @@ Accept the changes:  sound-playground test --update
 
 - A sound **without a snapshot** gets one, and the run passes. Under `--ci`, or where the
   `CI` environment variable is set, nothing is written and the run fails instead: a snapshot
-  should be accepted by someone who heard it.
+  should be accepted by someone who heard it. (`--ci` with `--update` is refused: one writes
+  nothing, the other everything.)
 - A sound that **changed** fails the run. In the playground it is marked in the list and
   drawn over its snapshot on one scale, and both can be played (`S` plays the snapshot).
   _Accept as snapshot_ there, or `sound-playground test --update`, makes the new render the
   snapshot. _Review_, at the top, lists every sound that needs a look; accepting one moves on
   to the next, and accepting them all at once asks first.
-- A snapshot **no sound claims** any more is reported, and removed by `--update`.
+- A snapshot of a sound that its file **no longer exports** is reported, and removed by
+  `--update`. Only the folder a sound file keeps its snapshots in is looked at: other files
+  in a `__snapshots__` folder are never touched, and the snapshots of a sound file that was
+  deleted or renamed are yours to delete.
+- A snapshot file that **cannot be read** counts as changed, so that accepting replaces it.
 - `sound-playground test dice` checks only the sounds whose `file#name` contains `dice`.
 
 Two renders count as the same when no sample differs by more than −80 dBFS. That is three
@@ -138,6 +143,9 @@ with many long sounds may want them in [Git LFS](https://git-lfs.com), or a lowe
 `sound-playground build` writes the playground to `dist/` as plain files, with addresses
 relative to wherever it is put: GitHub Pages, a folder of any host, a ZIP. The built site
 has everything but the snapshots, which need a server and a working copy.
+
+The folder is emptied before it is built into. `--out <dir>` names another one, from where
+the command is run; a folder that holds the project is refused.
 
 ## Configuration
 
@@ -162,7 +170,7 @@ so TypeScript, path aliases and anything else Vite understands work in both.
 ## Commands
 
 ```
-sound-playground dev [--port <n>] [--host [name]] [--open]
+sound-playground dev [--port <n>] [--host <name>] [--open]
 sound-playground build [--out <dir>]
 sound-playground test [filter] [--update] [--ci]
 

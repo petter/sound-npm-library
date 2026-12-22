@@ -50,6 +50,18 @@ export function Tabs({ tabs }: { tabs: readonly Tab[] }): JSX.Element {
   } catch (error) {
     text = error instanceof Error ? error.message : String(error);
   }
+  /** Left and right move between the tabs, as they do in any row of tabs. */
+  const move = (event: KeyboardEvent): void => {
+    const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+    const role = event.target instanceof HTMLElement ? event.target.getAttribute("role") : null;
+    if (step === 0 || role !== "tab") return;
+    const at = tabs.findIndex((each) => each.id === tab.id);
+    const next = tabs[(at + step + tabs.length) % tabs.length];
+    if (!next) return;
+    event.preventDefault();
+    setChosen(next.id);
+    document.querySelector<HTMLElement>(`#tab-${next.id}`)?.focus();
+  };
   const copy = (): void => {
     navigator.clipboard.writeText(text).then(
       () => toast(`Copied the ${tab.label.toLowerCase()}`),
@@ -58,12 +70,15 @@ export function Tabs({ tabs }: { tabs: readonly Tab[] }): JSX.Element {
   };
   return (
     <section class="tabs">
-      <div class="tabs-bar" role="tablist">
+      <div class="tabs-bar" role="tablist" aria-label="About this sound" onKeyDown={move}>
         {tabs.map((each) => (
           <button
             key={each.id}
+            id={`tab-${each.id}`}
             role="tab"
             aria-selected={each.id === tab.id}
+            aria-controls="tab-panel"
+            tabIndex={each.id === tab.id ? 0 : -1}
             onClick={() => setChosen(each.id)}
           >
             {each.label}
@@ -74,7 +89,13 @@ export function Tabs({ tabs }: { tabs: readonly Tab[] }): JSX.Element {
         </button>
       </div>
       {tab.note ? <p class="tabs-note">{tab.note}</p> : null}
-      <pre class="code" role="tabpanel" tabIndex={0}>
+      <pre
+        class="code"
+        id="tab-panel"
+        role="tabpanel"
+        aria-labelledby={`tab-${tab.id}`}
+        tabIndex={0}
+      >
         <code>{tab.code ? highlight(text) : text}</code>
       </pre>
     </section>

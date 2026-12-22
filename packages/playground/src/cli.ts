@@ -17,15 +17,17 @@ export interface Output {
 }
 
 const USAGE = `Usage:
-  sound-playground dev [--port <n>] [--host [name]] [--open]
+  sound-playground dev [--port <n>] [--host <name>] [--open]
       Serves the playground: every sound of the project, to hear, read about and download,
       reloading as you edit, with the state of its snapshot next to each.
   sound-playground build [--out <dir>]
-      Builds the playground as a site of plain files (default: dist).
+      Builds the playground as a site of plain files (default: dist in the project).
+      The folder is emptied first.
   sound-playground test [filter] [--update] [--ci]
       Renders every sound and compares it with its snapshot. Sounds without one get one,
       unless --ci (or the CI environment variable) says nobody is there to hear it.
-      --update, -u   accept every change: rewrite what differs, delete what is obsolete
+      --update, -u   accept every change: rewrite what differs, delete the snapshots of
+                     sounds that a sound file no longer exports
       filter         only sounds whose file#name contains this
 
 Everywhere:
@@ -76,15 +78,18 @@ export async function run(argv: readonly string[], output: Output): Promise<numb
       return 1;
     }
 
-    const loaded = await loadProject(values.root ?? ".", values.config);
-    const project = values.out === undefined ? loaded : { ...loaded, outDir: values.out };
+    if (values.ci && values.update) {
+      output.err("--ci writes nothing and --update writes everything: pick one");
+      return 1;
+    }
+    const project = await loadProject(values.root ?? ".", values.config, values.out);
     const files = await findSoundFiles(project);
 
     if (command === "dev") {
       const port = number(values.port, "port");
       const server = await startDev(project, {
         ...(port === undefined ? {} : { port }),
-        ...(values.host === undefined ? {} : { host: values.host === "" ? true : values.host }),
+        ...(values.host === undefined ? {} : { host: values.host }),
         open: values.open ?? false,
       });
       const urls = [...(server.resolvedUrls?.local ?? []), ...(server.resolvedUrls?.network ?? [])];
@@ -113,6 +118,7 @@ export async function run(argv: readonly string[], output: Output): Promise<numb
     try {
       const report = await runSnapshots(project, loader, {
         write: values.update ? "all" : ci ? "none" : "new",
+        prune: values.update && filter === undefined ? "all" : "none",
         ...(filter === undefined ? {} : { only: (id: string) => id.includes(filter) }),
       });
       const printed = printReport(report, { ci, color: output.color ?? false });

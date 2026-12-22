@@ -17,8 +17,9 @@ import {
 } from "../actions.ts";
 import type { Playing } from "../audio.ts";
 import { Icon } from "../icons.tsx";
+import { useListed } from "../listed.ts";
 import type { Found } from "../state.ts";
-import { app, hrefOf, listed, soundRoute } from "../state.ts";
+import { app, hrefOf, soundRoute } from "../state.ts";
 import { useStore } from "../store.ts";
 import { Lamp, STATUS_LABEL } from "./Lamp.tsx";
 
@@ -40,15 +41,10 @@ interface Place {
 
 /** While the list is narrowed to what needs a look: this sound's place in it. */
 function usePlace(entry: Entry): Place | null {
-  const signature = useStore(app, (state) => {
-    if (!state.attention) return "";
-    const list = listed(state);
-    const index = list.findIndex((each) => each.entry.id === entry.id);
-    return index === -1 ? "" : `${index}/${list.map((each) => each.entry.id).join("\n")}`;
-  });
-  if (signature === "") return null;
-  const list = listed(app.get());
+  const attention = useStore(app, (state) => state.attention);
+  const list = useListed();
   const at = list.findIndex((each) => each.entry.id === entry.id);
+  if (!attention || at === -1) return null;
   // The one after this, round to the first again: every sound can be passed over and come back to.
   const next = list.length > 1 ? (list[(at + 1) % list.length] ?? null) : null;
   return { at: at + 1, of: list.length, next };

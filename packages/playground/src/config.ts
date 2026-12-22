@@ -2,7 +2,7 @@
 
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import type { UserConfig } from "vite";
@@ -79,7 +79,12 @@ async function readConfig(path: string): Promise<PlaygroundConfig> {
 }
 
 /** Reads the configuration of the project in `root`, from `configFile` or the usual file names. */
-export async function loadProject(root: string, configFile?: string): Promise<Project> {
+export async function loadProject(
+  root: string,
+  configFile?: string,
+  /** Where to build instead, as given on the command line: from the current folder. */
+  out?: string,
+): Promise<Project> {
   const base = resolve(root);
   let path: string | undefined;
   if (configFile !== undefined) {
@@ -89,12 +94,19 @@ export async function loadProject(root: string, configFile?: string): Promise<Pr
     path = CONFIG_FILES.map((name) => join(base, name)).find((candidate) => existsSync(candidate));
   }
   const config = path === undefined ? {} : await readConfig(path);
-  const outDir = resolve(base, config.outDir ?? "dist");
+  const outDir = out === undefined ? resolve(base, config.outDir ?? "dist") : resolve(out);
+  // Globs are matched from the root: the build folder is left out by its path from there.
+  const built = relative(base, outDir).replaceAll("\\", "/");
   return {
     root: base,
     title: config.title ?? (await packageName(base)) ?? basename(base),
     include: config.include ?? ["**/*.sounds.{ts,mts,js,mjs}"],
-    exclude: ["**/node_modules/**", "**/.git/**", `${outDir}/**`, ...(config.exclude ?? [])],
+    exclude: [
+      "**/node_modules/**",
+      "**/.git/**",
+      ...(built === "" || built.startsWith("..") ? [] : [`${built}/**`]),
+      ...(config.exclude ?? []),
+    ],
     sampleRate: config.snapshots?.sampleRate ?? 44_100,
     toleranceDb: config.snapshots?.toleranceDb ?? DEFAULT_TOLERANCE_DB,
     outDir,

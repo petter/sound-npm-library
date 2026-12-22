@@ -170,7 +170,8 @@ export function arrive(route: Route): void {
     menu: false,
     // A search page is its query; the review page is the list narrowed to what needs a look.
     ...(route.page === "find" ? { query: route.query } : {}),
-    ...(route.page === "review" ? { attention: true } : {}),
+    // The review is of every sound that needs a look: a search left in the box would hide some.
+    ...(route.page === "review" ? { attention: true, query: "" } : {}),
   });
 }
 

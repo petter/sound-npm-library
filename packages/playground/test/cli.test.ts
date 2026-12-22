@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 import { isSound, render, toWav } from "sound-npm-library";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -148,6 +148,53 @@ describe("sound-playground test", () => {
     expect(existsSync(join(root, "__snapshots__/a.sounds/tap.wav"))).toBe(true);
   });
 
+  it("deletes only snapshots of its own: nothing else that a __snapshots__ folder holds", async () => {
+    const both = `${TAP}\nexport const tone = sine(440).for(0.1).gain(0.2);\n`;
+    const root = await project({
+      "a.sounds.ts": both,
+      // Another tool's files, and a stray one next to the folders of ours.
+      "__snapshots__/player.test/voice.wav": "not ours",
+      "__snapshots__/stray.wav": "not ours either",
+      "other/__snapshots__/fixture.wav": "nor this",
+    });
+    await cli("test", "--root", root);
+    await writeFile(join(root, "a.sounds.ts"), TAP);
+
+    const update = await cli("test", "--root", root, "--update");
+    expect(update.out).toContain("1 obsolete snapshot removed");
+    expect(update.out).not.toContain("voice.wav");
+    expect(existsSync(join(root, "__snapshots__/a.sounds/tone.wav"))).toBe(false);
+    const others = [
+      "__snapshots__/player.test/voice.wav",
+      "__snapshots__/stray.wav",
+      "other/__snapshots__/fixture.wav",
+    ];
+    expect(others.filter((path) => existsSync(join(root, path)))).toEqual(others);
+  });
+
+  it("replaces a snapshot that cannot be read, when told to update", async () => {
+    const root = await project({ "a.sounds.ts": TAP });
+    await cli("test", "--root", root);
+    const snapshot = join(root, "__snapshots__/a.sounds/tap.wav");
+    await writeFile(snapshot, "this is not sound");
+
+    const broken = await cli("test", "--root", root);
+    expect(broken.code).toBe(1);
+    expect(broken.err).toContain("Snapshot: the file cannot be read (not a WAV file)");
+
+    expect((await cli("test", "--root", root, "--update")).code).toBe(0);
+    expect((await readFile(snapshot)).subarray(0, 4).toString()).toBe("RIFF");
+    expect((await cli("test", "--root", root)).out).toContain("1 match");
+  });
+
+  it("refuses to be told to write nothing and everything at once", async () => {
+    const root = await project({ "a.sounds.ts": TAP });
+    const result = await cli("test", "--root", root, "--ci", "--update");
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("pick one");
+    expect(existsSync(join(root, "__snapshots__"))).toBe(false);
+  });
+
   it("reports a file that cannot be loaded, checks the rest, and leaves its snapshots alone", async () => {
     const root = await project({ "a.sounds.ts": TAP, "b.sounds.ts": TAP });
     await cli("test", "--root", root);
@@ -174,6 +221,12 @@ describe("sound-playground test", () => {
     expect(result.out).toContain("+ tone");
     expect(result.out).not.toContain("a.sounds.ts");
     expect(existsSync(join(root, "__snapshots__/a.sounds"))).toBe(false);
+
+    // What is wrong with a file the filter leaves out is not this run's business.
+    await writeFile(join(root, "a.sounds.ts"), "export const tap = nothing;\n");
+    const narrowed = await cli("test", "b.sounds", "--root", root);
+    expect(narrowed.code).toBe(0);
+    expect(narrowed.out).toContain("1 match");
   });
 
   it("follows meta: a seed for the snapshot, and sounds kept out of the tests", async () => {
@@ -221,5 +274,20 @@ describe("sound-playground build", () => {
     // Relative addresses: the site works from any folder of any host.
     expect(html).toMatch(/src="\.\/assets\/[^"]+\.js"/);
     expect(html).not.toContain("/@vite/client");
+  });
+
+  it("takes --out from where the command is run, not from inside the package", async () => {
+    const root = await project({ "a.sounds.ts": TAP });
+    const out = relative(process.cwd(), join(root, "site"));
+    expect((await cli("build", "--root", root, "--out", out)).code).toBe(0);
+    expect(existsSync(join(root, "site/index.html"))).toBe(true);
+  });
+
+  it("refuses to build into a folder that holds the project: building empties it first", async () => {
+    const root = await project({ "a.sounds.ts": TAP });
+    const result = await cli("build", "--root", root, "--out", root);
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("cannot build into");
+    expect(existsSync(join(root, "a.sounds.ts"))).toBe(true);
   });
 });

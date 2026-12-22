@@ -1,26 +1,17 @@
 /** Lists that cut across the groups: what a search found, and the sounds whose snapshot needs a look. */
 
 import type { JSX } from "preact";
-import { useMemo, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 
 import type { Group } from "../../shared/model.ts";
 import { accept } from "../actions.ts";
 import { Icon } from "../icons.tsx";
+import { useListed } from "../listed.ts";
 import type { Found } from "../state.ts";
-import { app, endReview, listed, search } from "../state.ts";
+import { app, endReview, search } from "../state.ts";
 import { useStore } from "../store.ts";
 import { Actions, plural } from "./CollectionPage.tsx";
 import { Row } from "./Row.tsx";
-
-/** What the list holds now. It is new on every change; its ids say whether it differs. */
-function useListed(): Found[] {
-  const signature = useStore(app, (state) =>
-    listed(state)
-      .map((each) => each.entry.id)
-      .join("\n"),
-  );
-  return useMemo(() => listed(app.get()), [signature]);
-}
 
 /** The found sounds as groups of their own, so that they can be played and taken away together. */
 function asGroups(found: readonly Found[]): Group[] {
@@ -110,31 +101,36 @@ function AcceptAll({
   obsolete,
 }: {
   found: readonly Found[];
-  obsolete: number;
+  obsolete: readonly string[];
 }): JSX.Element {
   const [asking, setAsking] = useState(false);
-  const files = plural(found.length + obsolete, "snapshot file");
+  const count = found.length + obsolete.length;
   if (!asking) {
     return (
       <button class="key quiet" onClick={() => setAsking(true)}>
-        <Icon name="check" /> Accept all {found.length + obsolete}…
+        <Icon name="check" /> Accept all {count}…
       </button>
     );
   }
   return (
     <div class="confirm" role="alertdialog" aria-label="Accept all">
       <p>
-        This changes {files}: {consequences(found, obsolete).join(", ")}.
+        This changes {plural(count, "snapshot file")}:{" "}
+        {consequences(found, obsolete.length).join(", ")}.
         {found.length > 0 ? " Have you heard them?" : ""}
       </p>
       <button
         class="key"
         onClick={() => {
           setAsking(false);
-          void accept();
+          // What is listed here, and nothing else: the sounds by id, the files by path.
+          void accept(
+            found.map((each) => each.entry),
+            obsolete,
+          );
         }}
       >
-        <Icon name="check" /> Accept {plural(found.length + obsolete, "snapshot")}
+        <Icon name="check" /> Accept {plural(count, "snapshot")}
       </button>
       <button class="key quiet" onClick={() => setAsking(false)}>
         Cancel
@@ -186,7 +182,7 @@ export function ReviewPage(): JSX.Element {
         </p>
         <div class="actions">
           {found.length + obsolete.length > 0 ? (
-            <AcceptAll found={found} obsolete={obsolete.length} />
+            <AcceptAll found={found} obsolete={obsolete} />
           ) : null}
           {/* While the list is narrowed, the note at its top is the way out; here, when there is nothing left. */}
           {clean ? (

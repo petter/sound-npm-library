@@ -1,6 +1,6 @@
 /** Vite, set up three ways: serving the playground, building it as a site, and loading sound files for the tests. */
 
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 
 import type { InlineConfig, ViteDevServer } from "vite";
 import { build, createLogger, createServer, mergeConfig, searchForWorkspaceRoot } from "vite";
@@ -65,8 +65,26 @@ export async function startDev(project: Project, options: DevOptions = {}): Prom
   return server.listen();
 }
 
+/** Whether `inner` is `outer`, or somewhere in it. */
+function within(outer: string, inner: string): boolean {
+  const path = relative(outer, inner);
+  return path === "" || (!path.startsWith("..") && !isAbsolute(path));
+}
+
 /** Builds the playground as a site of plain files, into the project's `outDir`. */
 export async function buildSite(project: Project): Promise<void> {
+  // The folder is emptied before it is built into: it must not hold what is not a build.
+  for (const kept of [project.root, PACKAGE_ROOT]) {
+    if (within(project.outDir, kept)) {
+      throw new Error(
+        `cannot build into ${project.outDir}: the folder is emptied first, and ${kept} is in it`,
+      );
+    }
+  }
+  // Nor may it be a folder of the playground itself, unless the project lives there too.
+  if (within(PACKAGE_ROOT, project.outDir) && !within(project.root, project.outDir)) {
+    throw new Error(`cannot build into ${project.outDir}: it is inside the playground itself`);
+  }
   await build(
     config(project, "static", {
       ...page(project),

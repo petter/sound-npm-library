@@ -220,6 +220,23 @@ test.describe("listening", () => {
     await expect(page.getByRole("group", { name: "Variation" })).toHaveCount(0);
   });
 
+  test("a sound played by hand ends a run through the list, and is left to play", async ({
+    page,
+  }) => {
+    await open(page, "./#/s/game/win/fanfare");
+    await page.getByRole("button", { name: "Loop" }).click();
+    await page.goto("./#/g/app/buttons");
+    await page.getByRole("button", { name: "Play all 2" }).click();
+    await page.getByRole("button", { name: "Play Tone" }).click();
+    await expect(page.getByRole("button", { name: "Stop Tone" })).toBeVisible();
+    // Longer than the run would have taken to come back and cut it off.
+    await page.waitForTimeout(1200);
+    await expect(page.getByRole("button", { name: "Stop Tone" })).toBeVisible();
+    await expect(page.getByText("Playing Tone", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Stop Tone" }).click();
+    await expect(page.getByRole("button", { name: "Play all 2" })).toBeVisible();
+  });
+
   test("plays a whole group down the list", async ({ page }) => {
     await page.goto("./#/g/app/buttons");
     await page.getByRole("button", { name: "Play all 2" }).click();
@@ -275,8 +292,17 @@ test.describe("taking sounds away", () => {
 
 test.describe("the server behind the page", () => {
   test("changes nothing for a request that is not the page's own", async ({ request }) => {
-    const refused = await request.post("./__sound-playground/update", { data: {} });
+    const refused = await request.post("./__sound-playground/update", { data: { ids: [] } });
     expect(refused.status()).toBe(403);
+    // And the page itself must say which sounds: "everything" is not something to send by accident.
+    const page = { "x-sound-playground": "1" };
+    const vague = await request.post("./__sound-playground/update", { data: {}, headers: page });
+    expect(vague.status()).toBe(400);
+    const wrong = await request.post("./__sound-playground/update", {
+      data: { ids: "all" },
+      headers: page,
+    });
+    expect(wrong.status()).toBe(400);
     const allowed = await request.get("./__sound-playground/status");
     expect(allowed.ok()).toBe(true);
   });
