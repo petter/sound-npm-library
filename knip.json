@@ -1,5 +1,17 @@
 {
   "$schema": "./node_modules/knip/schema.json",
-  "ignoreDependencies": ["@arethetypeswrong/cli"],
-  "ignore": ["test/fixtures/sounds.ts"]
+  "workspaces": {
+    "packages/sound-npm-library": {
+      "ignoreDependencies": ["@arethetypeswrong/cli"],
+      "ignore": ["test/fixtures/sounds.ts"]
+    },
+    "packages/playground": {
+      "entry": ["ui/main.tsx"],
+      "ignore": ["e2e/fixture/**"],
+      "ignoreDependencies": ["@arethetypeswrong/cli"]
+    },
+    "sounds": {
+      "entry": ["**/*.sounds.ts", "sound-playground.config.ts"]
+    }
+  }
 }

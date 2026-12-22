@@ -1,0 +1,12 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
+    "isolatedDeclarations": false,
+    "declaration": false,
+    "types": ["vite/client"]
+  },
+  "include": [".", "../shared"]
+}
