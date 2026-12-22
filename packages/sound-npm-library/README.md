@@ -45,8 +45,28 @@ button.addEventListener("click", () => player.play(click));
 
 The player handles what Web Audio makes awkward: the audio context is created on the first
 press (browsers require that), mute is remembered, a limiter guards the output, and a sound
-with randomness in it plays a different variation each time. `player.play(sound, { at: 0.3 })`
-lines a sound up with an animation; `gain` and `pan` adjust one play.
+with randomness in it plays in one of four variations, picked at random. After ten quiet
+seconds (option `suspendAfter`) the player lets go of the audio device, and takes it back
+for the next sound. Sounds asked for while the audio starts do not pile up, and a sound
+asked for several times at the same moment plays once.
+
+`player.play(sound, { at: 0.3 })` lines a sound up with an animation; `gain` and `pan`
+adjust one play. For a notification, `cooldown` makes one chime of several messages, and
+`ended` says whether it played, so you can show something when it did not:
+
+```ts no-run
+import { chime } from "sound-npm-library";
+
+const ping = chime(); // made once: a second chime() would be another sound
+
+async function onMessage() {
+  const { ended } = player.play(ping, { cooldown: 2 }); // at most once in two seconds
+  if (!(await ended)) showBadge(); // muted, or no press on the page yet
+}
+```
+
+In an Electron window no press is needed, but the player waits for one until told otherwise:
+call `player.unlock()` at startup.
 
 **To a file**
 
@@ -69,7 +89,8 @@ npx sound-npm-library render src/sounds.ts --out public/sfx
 | `<audio>`, `new Audio(url)`, Howler | `toBlobUrl(sound)` (web) or `toDataUri(sound)`, or a WAV file |
 | Web Audio, Tone.js (`Tone.Player`)  | `toAudioBuffer(audioContext, sound)`                          |
 | Phaser, Pixi, Three.js, Babylon     | a WAV file, a blob URL, or an `AudioBuffer`                   |
-| React Native, Electron, native      | a WAV file                                                    |
+| An Electron window                  | the player, with `player.unlock()` at startup                 |
+| React Native, native apps           | a WAV file                                                    |
 | Tests, build scripts, your own DSP  | `render(sound)` gives `Float32Array` samples; `toWav` bytes   |
 
 ## The language

@@ -11,8 +11,7 @@ The implementation follows this document. Where it adds to it or leaves somethin
 - `Analysis` also carries overall `centroidHz` and `pitchHz`, which `describe({ compare })`
   needs. Levels bottom out at −120 dB, which stands for silence.
 - The CLI also takes `--json`, `--rate` and `--bits`.
-- The player also exposes `volume`, `unlock()` and `context`; `isSignal` is exported next to
-  `isSound`.
+- The player also exposes `volume` and `context`; `isSignal` is exported next to `isSound`.
 - Kit: `bell`, `brass`, `click`, `thud`, `whoosh`, `chime`, `coin`, `denied`, `success`,
   `explosion`.
 - Measured at 48 kHz on Node 26 (Apple silicon): a 60 ms click 0.4 ms; a click with a 1.1 s
@@ -46,11 +45,20 @@ The implementation follows this document. Where it adds to it or leaves somethin
   where the echoes stop; `Sound` and `Signal` objects are frozen and the mark must be their
   own; the inert player stores nothing and tells nobody; the low-headroom warning looks at
   the peak, not its rounded figure.
+- Added to the player after the third pass: the audio context is suspended when nothing has
+  played for a while (option `suspendAfter`) and resumed by the next sound; sounds that pile
+  up while it does not run no longer start all together; a sound repeated at the same moment,
+  or within its `cooldown`, plays once; `play()` also returns `ended`, and `stop()` fades; the
+  limiter no longer swallows the start of a page's first sound.
+  The rules are in section 5; the context and what goes through it are in
+  `src/web/output.ts`.
 - The kit ceiling of −6 dBFS is hard for the tonal sounds and for `explosion`. For `click`,
   `thud` and `whoosh`, which are noise, it is measured: no seed in a hundred thousand at 8
   to 96 kHz comes within a decibel of it.
-- Not yet verified: bit-level agreement across JavaScript engines (only V8 was run), and
-  the player in a real browser (its tests use a stand-in audio context).
+- Not yet verified: bit-level agreement across JavaScript engines (only V8 was run). The
+  player's tests use a stand-in audio context. What section 5 says of the player was also
+  checked on recordings of its output, once, in Playwright's Chromium, WebKit and Firefox on a
+  Mac; not in Safari itself, on a phone, on Windows, in Electron, or over Bluetooth.
 
 ## 0. Review history
 
@@ -561,8 +569,9 @@ fromJSON(json): Sound | Signal
 isSound(value): value is Sound                           // narrows fromJSON's result
 
 // "sound-npm-library/web"
-const player = createPlayer({ volume = 0.55, unlockOn?, muteKey = "sound-muted", variations = 4, sampleRate = 48000 });
-player.play(sound, { at, gain, pan, seed });      // `at`: seconds from now; returns { stop() }
+const player = createPlayer({ volume = 0.55, unlockOn?, muteKey = "sound-muted", variations = 4, sampleRate = 48000, suspendAfter = 10 });
+player.play(sound, { at, gain, pan, seed, cooldown });    // `at`: seconds from now; returns { ended, stop }
+player.unlock();                                  // what a press does, where none is needed
 player.preload(...sounds);
 player.muted = true;
 const off = player.onMuteChange(fn);              // returns its unsubscribe
@@ -584,10 +593,67 @@ render options (`seed`, `sampleRate`, `channels`, `maxSeconds`) and uses them wh
 `Sound`.
 
 **Player.** One `AudioContext`, created and resumed on first press and retried on every
-press until it runs; sounds requested while it starts are kept; mute persisted; master gain
-into a native `DynamicsCompressorNode` set as a limiter (threshold −3 dB, knee 0, ratio 20,
-attack 3 ms, release 100 ms). `unlockOn` defaults to `window` when there is one; without a
-DOM (server rendering) the player is inert and every method is a no-op.
+press until it runs; `unlock()` does the same where no press is needed (Electron, at
+startup); mute persisted; a gain for each play, then a master gain into a native
+`DynamicsCompressorNode` set as a limiter (threshold −3 dB, knee 0, ratio 20, attack 3 ms,
+release 100 ms). `unlockOn` defaults to `window` when there is one; without Web Audio (server
+rendering) the player is inert and every method is a no-op.
+
+- **Limiter.** Browsers start a compressor as if something loud had just played: at a fifth
+  of the level, and fully open only after some 100 ms. The first click of a page was all but
+  lost in that. So its attack is 1 s for the first 40 ms, too slow for it to close. Firefox
+  runs it only while something comes in, which held back the last 6 ms of every sound until
+  the next one, and starts it over when a stereo sound follows a mono one. So it is always
+  given silence, and always both channels. That takes 0.02 % of a processor core while the
+  context runs, 0.2 % in Firefox. Browsers also give it a makeup gain that nothing turns
+  off: everything comes out 1.7 dB louder, at 0.67 of its level with the default `volume`.
+- **Rest.** A running context holds the audio device open even in silence, which costs power
+  and can disturb the sound of other apps. So it is suspended `suspendAfter` seconds
+  (default 10, at least 0.25, `Infinity` = never) after the last sound ended, or after it
+  was started for nothing. The next `play()` resumes it, and so does `unlock()`: once a
+  press has started a context, browsers let it resume without another. A press alone does
+  not: someone typing would hold the device all along. Waking has its price, so the rest
+  does not come sooner: it delays the sound by 25 to 30 ms (measured on a Mac's built-in
+  speakers), and as Safari and Firefox start no audio while the page is busy, there it also
+  waits for the end of the task that asked for the sound. Other audio connected to `context`
+  stops at rest too, and needs `suspendAfter: Infinity`. If others resume the context, it is
+  let go again after as long; if they suspend it, the next play or press resumes it. A
+  context that claims to run while its clock does not move at all, as WebKit's can once it
+  was refused the device, is suspended too when a sound is given up, so that the next one
+  starts it anew.
+- **Waiting.** Sounds asked for while the context does not run are scheduled at once on its
+  standing clock. So that a backlog never starts all together, each new sound takes back the
+  waiting ones whose moment has passed, 150 ms after they were due; the others are kept, and
+  begin `at` seconds after the audio starts. A sound that has not begun 2 s later is given
+  up. Timers count this, in steps, and not the clock: work that keeps the page busy holds up
+  the timers as it holds up the audio in Safari and Firefox, and must not cost a sound.
+  Muting gives up everything that waits. Chromium says that a context runs as soon as it is
+  asked to, renders one buffer, and only then waits for the device. That can take seconds:
+  when a Mac has just woken up, Chromium itself puts it off by five, going by its source. So
+  after each start the clock counts as standing still for its first 10 ms, or for twice the
+  context's `baseLatency` if that is more.
+- **Repeats.** The same `Sound` object with the same `gain`, `pan` and `seed`, less than
+  8 ms (a frame at 120 Hz) from another play of it, plays once: two together would only be
+  louder. This goes by the context's clock; sounds that wait for it are compared by their
+  `at`, as all of them begin that long after the audio starts. `cooldown` skips a play of
+  that `Sound` within so many seconds of another, from start to start, whatever the `gain`,
+  `pan` and `seed`. This goes by the page's clock, as the context's stands still at rest.
+  The last 16 plays count, except those that were stopped or may never be heard.
+- **What `play()` returns.** `{ ended, stop }`. `ended` resolves to `true` when the sound is
+  over and did play, also when `stop()` cut it short, and to `false` when it never plays, as
+  soon as that is known (muted, no press yet, no Web Audio, taken back, given up). It never
+  rejects. `stop()` fades over 15 ms if the sound has begun, takes it back if it has not,
+  does nothing once it is over, and may be called detached from its object. The fade begins
+  10 ms ahead, or twice the context's `baseLatency` if that is more: the audio thread is
+  past the time the page can read, and a fade that begins in its past clicks. It is timed in
+  a task of its own, because Firefox's clock stands still during a task. While the context
+  does not run, `stop()` cuts the sound off instead, so that `ended` need not wait. A play
+  skipped as a repeat returns the `ended` of the one it repeats and a `stop` of its own: a
+  sound that several asked for is cut short only once each has stopped it, so that one
+  message going away cannot silence another's chime.
+- **Level.** `volume` and `muted` are eased while something sounds (time constant 30 ms:
+  96 % of the way after 100 ms), and set at once otherwise: on a standing clock an ease
+  would wait for the next sound and swallow its start.
 
 Each `Sound` object has a pool of up to `variations` rendered `AudioData` in a `WeakMap`,
 filled lazily, one per play until full, then picked at random; a sound with no random
@@ -595,8 +661,8 @@ leaves and no `noise()` has a pool of one. `preload` fills pools ahead of time a
 context: it renders at `ctx.sampleRate` if the context exists, otherwise at the player's
 `sampleRate` option. Each `AudioData` becomes an `AudioBuffer` at its own rate once the
 context exists; Web Audio resamples if the device differs. An explicit `seed` always plays
-that seed. Parametrised sounds (`knock(speed)`) build a new object per call and render on
-the spot.
+that seed. Parametrised sounds (`knock(speed)`) build a new object per call: each renders on
+the spot, and none is a repeat of another.
 
 Per-play `gain` and `pan` use native nodes, so they don't re-render. Per-play `pan` follows
 4.7: a `StereoPannerNode`, plus `√2` makeup gain when the buffer is mono, so
