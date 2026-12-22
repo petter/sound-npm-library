@@ -136,16 +136,37 @@ toDataUri(sound)                    // "data:audio/wav;base64,..."
 analyze(sound)                      // numbers: see below
 describe(sound, { compare? })       // the same as text
 await writeWav("public/sfx/click.wav", sound, { seed: 1 })      // Node
-const player = createPlayer();      // browser. One per page.
-player.play(sound, { at?, gain?, pan?, seed? });   // returns { stop() }
+const player = createPlayer({ volume = 0.55, muteKey = "sound-muted", suspendAfter = 10 });
+  // browser. One per page. muteKey: where localStorage remembers mute; null to not remember
+const { ended, stop } = player.play(sound, { at?, gain?, pan?, seed?, cooldown = 0 });
+  // ended: Promise<boolean>. stop(): fade it out, or take it back if it has not begun
+player.unlock();                    // at startup where no press is needed: Electron
 player.preload(a, b, c);            // render ahead of time
 player.muted = true; player.volume = 0.5; player.onMuteChange(fn);
 toAudioBuffer(audioContext, sound)  // for Web Audio, Tone.js, game engines
 toBlobUrl(sound)                    // for <audio>, new Audio(url), Howler
 ```
 
-The player makes its audio context on the first press on the page; `play` before that is
-skipped silently. Create the player at startup, not inside a click handler.
+The player makes its audio context on the first press on the page. Create the player at
+startup, not inside a click handler. In Electron no press is needed, but the player waits for
+one until told otherwise: call `player.unlock()` at startup.
+
+- `ended` resolves to `true` once the sound is over, and to `false` if it does not play, as
+  soon as that is known: show something instead. It never rejects.
+- `play` is skipped silently before the first press, while muted, and on a server. A sound
+  asked for while the audio starts waits for it. Once its moment has passed it gives way to
+  the next one asked for, and after two seconds it is given up.
+- A repeat is skipped too: the same sound at the same moment (within 8 ms) with the same
+  `gain`, `pan` and `seed`, or any play of it within `cooldown` seconds of the start of
+  another. `cooldown: 2` makes one chime of several messages. A skipped play returns the
+  `ended` of the play it repeats. They share one sound, and `stop()` cuts it short only once
+  everyone who asked for it has called theirs.
+- The same sound means the same `Sound` object, so keep sounds in constants:
+  `player.play(chime(), { cooldown: 2 })` renders a new one each time and skips none.
+- After `suspendAfter` seconds without a sound the player lets go of the audio device. The
+  next `play` takes it back, which delays that sound by some 30 ms on a laptop's speakers,
+  and in Safari and Firefox until the page is done with the task at hand. `Infinity` never
+  lets go: use it when you connect audio of your own to `player.context`.
 
 CLI: `npx sound-npm-library render file.ts --out dir`, `describe file.ts`,
 `describe file.ts#name`, `--json`, `--seed n`, `--rate hz`, `--bits 16|24|32`. It finds
