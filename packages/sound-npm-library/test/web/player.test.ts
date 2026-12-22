@@ -2,89 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { noise, render, silence, sine, vary } from "../../src/index.ts";
 import { createPlayer, toAudioBuffer, toBlobUrl } from "../../src/web/index.ts";
-
-/** Records what was connected and started, in place of real audio. */
-class FakeNode {
-  readonly gain = { value: 1, setTargetAtTime: vi.fn<(value: number) => void>() };
-  readonly pan = { value: 0 };
-  readonly threshold = { value: 0 };
-  readonly knee = { value: 0 };
-  readonly ratio = { value: 0 };
-  readonly attack = { value: 0 };
-  readonly release = { value: 0 };
-  readonly kind: string;
-  buffer: FakeBuffer | null = null;
-  to: FakeNode | null = null;
-  readonly start = vi.fn<(when: number) => void>();
-  readonly stop = vi.fn<() => void>();
-
-  constructor(kind: string) {
-    this.kind = kind;
-  }
-
-  connect(node: FakeNode): FakeNode {
-    this.to = node;
-    return node;
-  }
-}
-
-class FakeBuffer {
-  readonly numberOfChannels: number;
-  readonly length: number;
-  readonly sampleRate: number;
-  private readonly data: Float32Array[];
-
-  constructor(channels: number, length: number, sampleRate: number) {
-    this.numberOfChannels = channels;
-    this.length = length;
-    this.sampleRate = sampleRate;
-    this.data = Array.from({ length: channels }, () => new Float32Array(length));
-  }
-
-  getChannelData(index: number): Float32Array {
-    return this.data[index] ?? new Float32Array(0);
-  }
-}
-
-let made: FakeContext[] = [];
-
-class FakeContext {
-  state: AudioContextState = "suspended";
-  currentTime = 10;
-  readonly sampleRate = 32_000;
-  readonly destination = new FakeNode("destination");
-  readonly sources: FakeNode[] = [];
-  /** A browser starts the context some time after the press that allowed it. */
-  resume = vi.fn<() => Promise<void>>(() => new Promise<void>(() => undefined));
-
-  constructor() {
-    made.push(this);
-  }
-
-  createGain(): FakeNode {
-    return new FakeNode("gain");
-  }
-  createDynamicsCompressor(): FakeNode {
-    return new FakeNode("limiter");
-  }
-  createStereoPanner(): FakeNode {
-    return new FakeNode("panner");
-  }
-  createBuffer(channels: number, length: number, sampleRate: number): FakeBuffer {
-    return new FakeBuffer(channels, length, sampleRate);
-  }
-  createBufferSource(): FakeNode {
-    const source = new FakeNode("source");
-    this.sources.push(source);
-    return source;
-  }
-}
-
-function setUp(): { target: EventTarget; context: () => FakeContext | undefined } {
-  made = [];
-  vi.stubGlobal("AudioContext", FakeContext);
-  return { target: new EventTarget(), context: () => made[0] };
-}
+import { contexts, setUp, type FakeNode } from "./fake-audio.ts";
 
 /** The chain of nodes a source plays through. */
 function chain(source: FakeNode | undefined): string[] {
@@ -117,7 +35,27 @@ describe("createPlayer", () => {
     player.play(tone, { at: 0.5 });
     const source = context()?.sources[0];
     expect(source?.start).toHaveBeenCalledWith(10.5);
-    expect(chain(source)).toEqual(["source", "gain", "limiter", "destination"]);
+    expect(chain(source)).toEqual(["source", "gain", "gain", "limiter", "destination"]);
+  });
+
+  // The stand-in cannot tell what these values are good for. Recordings did: see `makeLimiter`.
+  it("sends everything through a limiter that is open at the start and always given input", () => {
+    const { target, context } = setUp();
+    createPlayer({ unlockOn: target }).unlock();
+    const limiter = context()?.destination.from[0];
+    expect(limiter).toMatchObject({
+      threshold: { value: -3 },
+      knee: { value: 0 },
+      ratio: { value: 20 },
+      release: { value: 0.1 },
+      attack: { value: 1 },
+      channelCountMode: "explicit",
+    });
+    expect(limiter?.attack.setValueAtTime.mock.calls).toEqual([[0.003, 0.04]]);
+    const input = limiter?.from.find(({ kind }) => kind === "constant");
+    expect(input?.offset.value).toBe(0);
+    expect(input?.start).toHaveBeenCalledOnce();
+    expect(input?.stop).not.toHaveBeenCalled();
   });
 
   it("asks again on a later press while the context has still not started", () => {
@@ -127,7 +65,10 @@ describe("createPlayer", () => {
     target.dispatchEvent(new Event("pointerdown"));
     target.dispatchEvent(new Event("touchend"));
     expect(context()?.resume).toHaveBeenCalledTimes(2);
-    expect(made).toHaveLength(1);
+    context()?.run();
+    target.dispatchEvent(new Event("pointerdown"));
+    expect(context()?.resume).toHaveBeenCalledTimes(2);
+    expect(contexts()).toBe(1);
   });
 
   it("renders at the context's rate and reuses the render of a sound with nothing random in it", () => {
@@ -135,7 +76,7 @@ describe("createPlayer", () => {
     const player = createPlayer({ unlockOn: target, muteKey: null });
     target.dispatchEvent(new Event("keydown"));
     player.play(tone);
-    player.play(tone);
+    player.play(tone, { at: 1 });
     const [first, second] = context()?.sources ?? [];
     expect(first?.buffer?.sampleRate).toBe(32_000);
     expect(first?.buffer?.length).toBe(Math.round(0.103 * 32_000));
@@ -147,12 +88,12 @@ describe("createPlayer", () => {
     const player = createPlayer({ unlockOn: target, muteKey: null, variations: 3 });
     target.dispatchEvent(new Event("keydown"));
     const varied = sine(vary(440, 0.2)).pluck(0.1);
-    for (let i = 0; i < 12; i++) player.play(varied);
+    for (let at = 0; at < 12; at++) player.play(varied, { at });
     const buffers = new Set(context()?.sources.map((source) => source.buffer));
     expect(buffers.size).toBe(3);
 
     player.play(varied, { seed: 5 });
-    player.play(varied, { seed: 5 });
+    player.play(varied, { seed: 5, at: 1 });
     const [a, b] = context()?.sources.slice(-2) ?? [];
     expect(a?.buffer).toBe(b?.buffer);
     expect(buffers.has(a?.buffer ?? null)).toBe(false);
@@ -178,6 +119,8 @@ describe("createPlayer", () => {
     expect(chain(source)).toEqual(["source", "panner", "gain", "gain", "limiter", "destination"]);
     expect(source?.to?.pan.value).toBe(-0.5);
     expect(source?.to?.to?.gain.value).toBeCloseTo(0.5 * Math.SQRT2);
+    player.play(sine(440).for(0.1).pan(0.5), { pan: -0.5 });
+    expect(context()?.sources[1]?.to?.to?.gain.value).toBe(1);
   });
 
   it("stays silent while muted, remembers mute, and tells listeners", () => {
@@ -205,22 +148,6 @@ describe("createPlayer", () => {
     expect(context()?.sources).toHaveLength(1);
   });
 
-  it("starts at the moment asked for, however long the render takes", () => {
-    const { target, context } = setUp();
-    const player = createPlayer({ unlockOn: target, muteKey: null });
-    target.dispatchEvent(new Event("pointerdown"));
-    const audio = context();
-    if (!audio) throw new Error("expected a context");
-    // The clock moves on while the sound is being rendered.
-    const createBuffer = audio.createBuffer.bind(audio);
-    audio.createBuffer = (channels, length, sampleRate) => {
-      audio.currentTime = 10.1;
-      return createBuffer(channels, length, sampleRate);
-    };
-    player.play(tone, { at: 0.5 });
-    expect(audio.sources[0]?.start).toHaveBeenCalledWith(10.5);
-  });
-
   it("keeps only the latest renders asked for by seed", () => {
     const { target, context } = setUp();
     const player = createPlayer({ unlockOn: target, muteKey: null });
@@ -228,7 +155,7 @@ describe("createPlayer", () => {
     const varied = sine(vary(440, 0.2)).pluck(0.05);
     for (let seed = 0; seed < 40; seed++) player.play(varied, { seed });
     const before = context()?.sources.map((source) => source.buffer) ?? [];
-    player.play(varied, { seed: 39 });
+    player.play(varied, { seed: 39, at: 1 });
     player.play(varied, { seed: 0 });
     const [recent, old] = context()?.sources.slice(-2) ?? [];
     expect(recent?.buffer).toBe(before[39]);
@@ -236,29 +163,23 @@ describe("createPlayer", () => {
   });
 
   it("is inert where there is no Web Audio, as on a server", () => {
+    const getItem = vi.fn<(key: string) => string | null>(() => null);
+    const setItem = vi.fn<(key: string, value: string) => void>();
+    vi.stubGlobal("localStorage", { getItem, setItem });
     const player = createPlayer();
     player.unlock();
     player.preload(tone);
-    const setItem = vi.fn<(key: string, value: string) => void>();
-    vi.stubGlobal("localStorage", { getItem: () => null, setItem });
     const heard = vi.fn<(muted: boolean) => void>();
     player.onMuteChange(heard);
     player.muted = true;
     expect(player.muted).toBe(false);
+    expect(getItem).not.toHaveBeenCalled();
     expect(setItem).not.toHaveBeenCalled();
     expect(heard).not.toHaveBeenCalled();
     // Not even a sound that could not be rendered is looked at.
     expect(() => player.preload(silence(61))).not.toThrow();
     expect(() => player.play(tone).stop()).not.toThrow();
     expect(player.context).toBeNull();
-  });
-
-  it("stops a playing sound", () => {
-    const { target, context } = setUp();
-    const player = createPlayer({ unlockOn: target, muteKey: null });
-    target.dispatchEvent(new Event("pointerdown"));
-    player.play(tone).stop();
-    expect(context()?.sources[0]?.stop).toHaveBeenCalledOnce();
   });
 });
 

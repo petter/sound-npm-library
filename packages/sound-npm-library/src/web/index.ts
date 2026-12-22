@@ -5,11 +5,11 @@ import type { Sound } from "../sound.ts";
 import type { WavOptions } from "../wav.ts";
 import { toWav } from "../wav.ts";
 
+export type { Playing } from "./output.ts";
 export {
   createPlayer,
   Player,
   toAudioBuffer,
-  type Playing,
   type PlayerOptions,
   type PlayOptions,
 } from "./player.ts";

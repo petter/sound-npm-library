@@ -1,7 +1,8 @@
 /**
  * The player: everything a page needs around Web Audio so that `player.play(sound)` just
  * works. Browsers only let a page make sound once the visitor has pressed something, so the
- * audio context is made on the first press; sounds asked for before then are skipped.
+ * audio context is made on the first press; sounds asked for before then are skipped. How
+ * that context starts, rests and plays is in `output.ts`.
  */
 
 import { assignIds } from "../ids.ts";
@@ -9,6 +10,7 @@ import type { AudioData, RenderOptions } from "../render/render.ts";
 import { render, toAudio } from "../render/render.ts";
 import type { Sound } from "../sound.ts";
 import { isSound } from "../sound.ts";
+import { Output, pageTime, type Playing, type Voice } from "./output.ts";
 
 export interface PlayerOptions {
   /** Master level, 0 to 1. Default 0.55. */
@@ -21,6 +23,13 @@ export interface PlayerOptions {
   readonly variations?: number;
   /** Sample rate used for `preload` before the audio context exists. Default 48000. */
   readonly sampleRate?: number;
+  /**
+   * Seconds without a sound after which the audio device is let go, until the next one. Default
+   * 10. Held open, it keeps a Mac awake and can disturb the sound of other apps. Taking it back
+   * delays a sound by some 30 ms, in Safari and Firefox until the page is done with the task at
+   * hand. `Infinity` never lets go.
+   */
+  readonly suspendAfter?: number;
 }
 
 export interface PlayOptions {
@@ -32,18 +41,22 @@ export interface PlayOptions {
   readonly pan?: number;
   /** Play exactly this roll of the sound's random values instead of a variation. */
   readonly seed?: number;
+  /**
+   * Skips this play if the same `Sound` starts within so many seconds of it: for one chime when
+   * several messages arrive. Default 0. Whatever it is, a play within 8 ms of another with the
+   * same `gain`, `pan` and `seed` is skipped: together they would only be louder.
+   */
+  readonly cooldown?: number;
 }
 
-/** A sound that has been asked to play. */
-export interface Playing {
-  /** Stops it now. Does nothing if it has finished or never started. */
-  stop(): void;
-}
-
-const NOTHING: Playing = { stop: () => undefined };
+const NOTHING: Playing = { ended: Promise.resolve(false), stop: () => undefined };
 const PRESSES = ["pointerdown", "keydown", "touchend"];
+/** Plays of a sound closer than this, in seconds, are heard as one: a frame at 120 Hz. */
+const TOGETHER = 0.008;
 /** How many renders asked for by explicit seed are kept per sound. */
 const MOST_SEEDED = 16;
+/** How many plays of a sound are remembered, to tell a repeat by. */
+const MOST_RECENT = 16;
 
 /** The renders kept for one sound. */
 interface Pool {
@@ -51,6 +64,15 @@ interface Pool {
   readonly size: number;
   readonly variations: AudioData[];
   readonly seeded: Map<number, AudioData>;
+}
+
+/** A play of a sound, to tell a repeat by. */
+interface Play {
+  readonly voice: Voice;
+  readonly at: number;
+  readonly gain: number;
+  readonly pan: number;
+  readonly seed: number | undefined;
 }
 
 function readMuted(key: string | null): boolean {
@@ -66,36 +88,37 @@ export class Player {
   private readonly muteKey: string | null;
   private readonly variations: number;
   private readonly fallbackRate: number;
+  private readonly suspendAfter: number;
   private readonly pools = new WeakMap<Sound, Pool>();
   private readonly buffers = new WeakMap<AudioData, AudioBuffer>();
+  private readonly recent = new WeakMap<Sound, readonly Play[]>();
   private readonly listeners = new Set<(muted: boolean) => void>();
-  private ctx: AudioContext | null = null;
-  private master: GainNode | null = null;
+  private output: Output | null = null;
   private level: number;
   private isMuted: boolean;
-  /**
-   * A press has asked the context to start and it has yet to answer. Sounds asked for
-   * meanwhile are scheduled anyway: they play as soon as it runs.
-   */
-  private starting = false;
 
   constructor(options: PlayerOptions = {}) {
     this.level = options.volume ?? 0.55;
     this.muteKey = options.muteKey === undefined ? "sound-muted" : options.muteKey;
     this.variations = Math.max(1, Math.round(options.variations ?? 4));
     this.fallbackRate = options.sampleRate ?? 48_000;
+    this.suspendAfter = options.suspendAfter ?? 10;
     // Storage is only looked at where sound can play: on a server, touching it is noise.
     this.isMuted = typeof globalThis.AudioContext === "function" && readMuted(this.muteKey);
     const target = options.unlockOn === undefined ? globalThis.window : options.unlockOn;
     if (target) {
       for (const type of PRESSES)
-        target.addEventListener(type, this.unlock, { capture: true, passive: true });
+        target.addEventListener(type, this.pressed, { capture: true, passive: true });
     }
   }
 
-  /** The audio context, once the first press has made it. For connecting other audio to. */
+  /**
+   * The audio context, once the first press has made it. For connecting other audio to: make
+   * the player with `suspendAfter: Infinity` then, or that audio stops when the player rests.
+   * If others suspend it, the next play or press resumes it.
+   */
   get context(): AudioContext | null {
-    return this.ctx;
+    return this.output?.context ?? null;
   }
 
   /** Whether sound is off. Setting it is remembered across visits. */
@@ -114,6 +137,7 @@ export class Player {
         // Private mode or blocked storage: muting still holds for this visit.
       }
     }
+    if (next) this.output?.dropWaiting();
     this.applyLevel();
     for (const listener of this.listeners) listener(next);
   }
@@ -129,9 +153,7 @@ export class Player {
   }
 
   private applyLevel(): void {
-    if (this.ctx && this.master) {
-      this.master.gain.setTargetAtTime(this.isMuted ? 0 : this.level, this.ctx.currentTime, 0.03);
-    }
+    this.output?.setLevel(this.isMuted ? 0 : this.level);
   }
 
   /** Calls `listener` whenever sound is muted or unmuted. Returns a function that stops it. */
@@ -142,39 +164,19 @@ export class Player {
     };
   }
 
-  private build(): AudioContext | null {
-    if (this.ctx) return this.ctx;
-    const Context = globalThis.AudioContext;
-    if (typeof Context !== "function") return null;
-    const context = new Context({ latencyHint: "interactive" });
-    // A compressor set as a limiter: it only acts when a pile-up of sounds would clip.
-    const limiter = context.createDynamicsCompressor();
-    limiter.threshold.value = -3;
-    limiter.knee.value = 0;
-    limiter.ratio.value = 20;
-    limiter.attack.value = 0.003;
-    limiter.release.value = 0.1;
-    limiter.connect(context.destination);
-    const master = context.createGain();
-    master.gain.value = this.isMuted ? 0 : this.level;
-    master.connect(limiter);
-    this.master = master;
-    this.ctx = context;
-    return context;
-  }
-
   /**
    * Makes and starts the audio context. Runs by itself on every press on `unlockOn` until
    * the context runs: not every press is allowed to start sound (a finger's touch is not,
-   * its lift is).
+   * its lift is). Call it at startup where no press is needed, as in Electron.
    */
   readonly unlock = (): void => {
-    const context = this.build();
-    if (!context || context.state === "running") return;
-    this.starting = true;
-    void context.resume().finally(() => {
-      this.starting = false;
-    });
+    if (typeof globalThis.AudioContext !== "function") return;
+    this.output ??= new Output(this.isMuted ? 0 : this.level, this.suspendAfter);
+    this.output.wake();
+  };
+
+  private readonly pressed = (): void => {
+    if (!this.output?.resting) this.unlock();
   };
 
   private poolOf(sound: Sound): Pool {
@@ -188,7 +190,7 @@ export class Player {
   }
 
   private rate(): number {
-    return this.ctx?.sampleRate ?? this.fallbackRate;
+    return this.context?.sampleRate ?? this.fallbackRate;
   }
 
   private renderNew(sound: Sound, pool: Pool): AudioData {
@@ -244,46 +246,38 @@ export class Player {
   }
 
   /**
-   * Plays a sound. A sound with randomness in it plays a different variation each time.
-   * Quietly does nothing while muted, before the first press, or where there is no Web Audio.
+   * Plays a sound. One with randomness in it plays in one of its `variations`, at random.
+   * Quietly does nothing while muted, before the first press, or where there is no Web Audio:
+   * `ended` tells. For a repeat that is skipped, it tells about the play that it repeats.
    */
   play(sound: Sound, options: PlayOptions = {}): Playing {
     if (!isSound(sound))
       throw new TypeError("play takes a Sound: shape it with .pluck(), .env() or .for()");
-    const context = this.ctx;
-    if (this.isMuted || !context || !this.master) return NOTHING;
-    if (context.state !== "running" && !this.starting) return NOTHING;
-
+    const { output } = this;
+    if (this.isMuted || !output) return NOTHING;
+    const { gain = 1, pan = 0, seed, cooldown = 0 } = options;
+    const at = Math.max(0, options.at ?? 0);
     // Fixed before rendering: a render that takes a moment must not push the sound later.
-    const when = context.currentTime + Math.max(0, options.at ?? 0);
-    const buffer = this.bufferOf(context, this.pickAudio(sound, options.seed));
-    const source = context.createBufferSource();
-    source.buffer = buffer;
-    const { gain = 1, pan = 0 } = options;
-    let output: AudioNode = source;
-    if (pan !== 0) {
-      const panner = context.createStereoPanner();
-      panner.pan.value = Math.max(-1, Math.min(1, pan));
-      output = output.connect(panner);
-    }
-    // A native panner is 3 dB down at the centre for mono; the language says unity. Make it up.
-    const level = gain * (pan !== 0 && buffer.numberOfChannels === 1 ? Math.SQRT2 : 1);
-    if (level !== 1) {
-      const node = context.createGain();
-      node.gain.value = level;
-      output = output.connect(node);
-    }
-    output.connect(this.master);
-    source.start(when);
-    return {
-      stop: () => {
-        try {
-          source.stop();
-        } catch {
-          // Already stopped.
-        }
-      },
-    };
+    const when = output.context.currentTime + at;
+    const due = pageTime() + at;
+
+    const plays = (this.recent.get(sound) ?? []).filter(
+      ({ voice }) => !voice.cancelled && !voice.overdue,
+    );
+    const repeated = plays.findLast((play) => {
+      const same = play.gain === gain && play.pan === pan && play.seed === seed;
+      // All that waits for the audio begins `at` seconds after it starts, whenever asked for.
+      const apart = play.voice.waiting ? at - play.at : when - play.voice.begins;
+      return (same && Math.abs(apart) < TOGETHER) || Math.abs(due - play.voice.due) < cooldown;
+    });
+    if (repeated) return repeated.voice.hold();
+
+    // Before the render: Chromium starts the audio meanwhile. After it, the sound would be late.
+    output.wake();
+    const buffer = this.bufferOf(output.context, this.pickAudio(sound, seed));
+    const voice = output.play(buffer, { when, due, gain, pan });
+    this.recent.set(sound, [...plays, { voice, at, gain, pan, seed }].slice(-MOST_RECENT));
+    return voice.hold();
   }
 }
 
